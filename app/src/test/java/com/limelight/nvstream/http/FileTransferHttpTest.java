@@ -1,5 +1,7 @@
 package com.limelight.nvstream.http;
 
+import com.limelight.utils.FileTransferQueue;
+
 import org.junit.Test;
 
 import java.io.IOException;
@@ -25,6 +27,16 @@ import static org.junit.Assert.assertThrows;
 /** Verifies file-transfer request encoding and the bounded binary response contract. */
 public class FileTransferHttpTest {
     private static final HttpUrl URL = HttpUrl.get("https://example.com/file-transfer?uniqueid=paired");
+
+    @Test
+    public void diagnosticsOmitServerSuppliedTextAndExceptionMessages() {
+        assertEquals("http_500:storage_unavailable", FileTransferQueue.diagnosticError(
+                new HostFileTransferException(500, "storage_unavailable")));
+        assertEquals("http_400", FileTransferQueue.diagnosticError(
+                new HostFileTransferException(400, "C:\\private\\document.pdf")));
+        assertEquals("FileTransferConnectionException:IOException", FileTransferQueue.diagnosticError(
+                new FileTransferConnectionException(new IOException("https://private.example/file"))));
+    }
 
     @Test
     public void queryValuesRoundTripWithoutAddingParameters() throws IOException {

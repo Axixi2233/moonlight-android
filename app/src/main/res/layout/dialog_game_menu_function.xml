@@ -75,6 +75,41 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:id="@+id/btn_clipboard_to_pc"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/ic_game_menu_btn_selector"
+                    android:drawablePadding="4dp"
+                    android:drawableTop="@drawable/ic_axi_clipboard_send"
+                    android:gravity="center"
+                    android:padding="4dp"
+                    android:text="@string/clipboard_sync_to_pc"
+                    android:textSize="9dp" />
+
+                <Button
+                    android:id="@+id/btn_clipboard_from_pc"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/ic_game_menu_btn_selector"
+                    android:drawablePadding="4dp"
+                    android:drawableTop="@drawable/ic_axi_clipboard_send"
+                    android:gravity="center"
+                    android:padding="4dp"
+                    android:text="@string/clipboard_sync_from_pc"
+                    android:textSize="9dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_margin="5dp"
+                android:orientation="horizontal">
+
+                <Button
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:layout_marginRight="5dp"
@@ -196,6 +231,7 @@
 
             </LinearLayout>
 
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="54dp"
@@ -227,7 +263,7 @@
                     android:gravity="center"
                     android:padding="4dp"
                     android:id="@+id/btn_clipboard_send"
-                    android:text="发送剪切板"
+                    android:text="@string/clipboard_type_text"
                     android:textSize="9dp" />
 
 
@@ -242,7 +278,7 @@
                     android:gravity="center"
                     android:padding="4dp"
                     android:id="@+id/btn_clipboard_open"
-                    android:text="打开剪切板"
+                    android:text="@string/clipboard_pc_history"
                     android:textSize="9dp" />
 
                 <Button

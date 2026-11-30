@@ -45,8 +45,14 @@ public class FileTransferRetryTest {
                     .code(200).message("OK").body(body).build();
         }).build();
 
-        assertArrayEquals(expected, NvHTTP.executeFileTransferRequest(client, READ, "read"));
+        AtomicInteger retries = new AtomicInteger();
+        assertArrayEquals(expected, NvHTTP.executeFileTransferRequest(client, READ, "read", failure -> {
+            assertEquals(SSLException.class, failure.getClass());
+            assertEquals(1, calls.get());
+            retries.incrementAndGet();
+        }));
         assertEquals(2, calls.get());
+        assertEquals(1, retries.get());
     }
 
     @Test
@@ -57,8 +63,11 @@ public class FileTransferRetryTest {
             throw new SocketException("Connection reset");
         }).build();
 
-        assertThrows(SocketException.class, () -> NvHTTP.executeFileTransferRequest(client, READ, "read"));
+        AtomicInteger retries = new AtomicInteger();
+        assertThrows(SocketException.class, () -> NvHTTP.executeFileTransferRequest(client, READ, "read",
+                failure -> retries.incrementAndGet()));
         assertEquals(2, calls.get());
+        assertEquals(1, retries.get());
     }
 
     @Test
@@ -71,7 +80,8 @@ public class FileTransferRetryTest {
         Request finish = new Request.Builder().url("https://example.invalid/file-transfer?action=finish")
                 .post(RequestBody.create(new byte[0], BINARY)).build();
 
-        assertThrows(SSLException.class, () -> NvHTTP.executeFileTransferRequest(client, finish, "finish"));
+        assertThrows(SSLException.class, () -> NvHTTP.executeFileTransferRequest(client, finish, "finish",
+                failure -> { throw new AssertionError("Upload completion was retried"); }));
         assertEquals(1, calls.get());
     }
 
@@ -83,7 +93,8 @@ public class FileTransferRetryTest {
             throw new SSLPeerUnverifiedException("Certificate mismatch");
         }).build();
 
-        assertThrows(SSLPeerUnverifiedException.class, () -> NvHTTP.executeFileTransferRequest(client, READ, "read"));
+        assertThrows(SSLPeerUnverifiedException.class, () -> NvHTTP.executeFileTransferRequest(client, READ, "read",
+                failure -> { throw new AssertionError("Certificate failure was retried"); }));
         assertEquals(1, calls.get());
     }
 

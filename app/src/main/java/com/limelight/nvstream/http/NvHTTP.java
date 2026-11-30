@@ -18,6 +18,7 @@ import java.net.Proxy;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
@@ -80,6 +81,8 @@ public class NvHTTP {
     private String uniqueId;
     private PairingManager pm;
 
+    private static final int CLIPBOARD_MAX_TEXT_BYTES = 64 * 1024;
+    private static final MediaType CLIPBOARD_TEXT = MediaType.get("text/plain; charset=utf-8");
     private static final int FILE_TRANSFER_CHUNK_SIZE = 128 * 1024;
     private static final MediaType FILE_TRANSFER_BINARY = MediaType.get("application/octet-stream");
 
@@ -104,8 +107,8 @@ public class NvHTTP {
     private X509TrustManager trustManager;
     private X509KeyManager keyManager;
     private volatile X509Certificate serverCert;
-    private X509Certificate fileTransferServerCert;
-    private OkHttpClient fileTransferClient;
+    private X509Certificate pairedExtensionServerCert;
+    private OkHttpClient pairedExtensionClient;
 
     private String clientName;
 
@@ -264,6 +267,11 @@ public class NvHTTP {
     }
 
     static String getXmlString(Reader r, String tagname, boolean throwIfMissing) throws XmlPullParserException, IOException {
+        return getXmlString(r, tagname, throwIfMissing, true);
+    }
+
+    private static String getXmlString(Reader r, String tagname, boolean throwIfMissing, boolean verifyStatus)
+            throws XmlPullParserException, IOException {
         XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
         factory.setNamespaceAware(true);
         XmlPullParser xpp = factory.newPullParser();
@@ -275,7 +283,7 @@ public class NvHTTP {
         while (eventType != XmlPullParser.END_DOCUMENT) {
             switch (eventType) {
             case (XmlPullParser.START_TAG):
-                if (xpp.getName().equals("root")) {
+                if (verifyStatus && xpp.getName().equals("root")) {
                     verifyResponseStatus(xpp);
                 }
                 currentTag.push(xpp.getName());
@@ -935,16 +943,85 @@ public class NvHTTP {
 
 
     /**
+     * Reads the paired PC clipboard when text is null, or writes UTF-8 plain text otherwise.
+     * A successful write returns null. The paired host authorizes both actions against the active stream.
+     */
+    public String requestClipboard(String text) throws IOException {
+        OkHttpClient client = getPairedExtensionClient();
+        HttpUrl url = getCompleteUrl(getHttpsUrl(true), "clipboard", null);
+        Request request = buildClipboardRequest(url, text);
+        try {
+            return requestClipboardOnce(client, request, text != null);
+        } catch (IOException error) {
+            if (text != null || Thread.currentThread().isInterrupted() || !isFileTransferDisconnect(error)) {
+                throw error;
+            }
+            client.connectionPool().evictAll();
+            return requestClipboardOnce(client, request, false);
+        }
+    }
+
+    private static String requestClipboardOnce(OkHttpClient client, Request request, boolean writing) throws IOException {
+        try (Response response = client.newCall(request).execute()) {
+            return readClipboardResponse(response, writing);
+        }
+    }
+
+    static Request buildClipboardRequest(HttpUrl url, String text) throws IOException {
+        Request.Builder request = new Request.Builder().url(url).header("Cache-Control", "no-store");
+        if (text == null) {
+            return request.build();
+        }
+        if (text.length() > CLIPBOARD_MAX_TEXT_BYTES) {
+            throw new HostFileTransferException(413, "clipboard_too_large");
+        }
+        if (text.isEmpty() || text.indexOf('\0') >= 0 || !StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
+            throw new HostFileTransferException(400, "clipboard_invalid_text");
+        }
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > CLIPBOARD_MAX_TEXT_BYTES) {
+            throw new HostFileTransferException(413, "clipboard_too_large");
+        }
+        return request.post(RequestBody.create(bytes, CLIPBOARD_TEXT)).build();
+    }
+
+    static String readClipboardResponse(Response response, boolean writing) throws IOException {
+        if (writing && response.code() == 204) {
+            return null;
+        }
+        ResponseBody body = response.body();
+        MediaType type = body == null ? null : body.contentType();
+        if (!writing && response.code() == 200 && type != null &&
+                "text".equals(type.type()) && "plain".equals(type.subtype())) {
+            byte[] bytes = readFileTransferPayload(body, CLIPBOARD_MAX_TEXT_BYTES);
+            String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+            if (text.isEmpty() || text.indexOf('\0') >= 0) {
+                throw new HostFileTransferException(400, "clipboard_invalid_text");
+            }
+            return text;
+        }
+        // Reuse the paired extension's HTTP/legacy GameStream XML error handling.
+        readFileTransferResponse(response, "clipboard");
+        throw new IOException("Unexpected clipboard response");
+    }
+
+    /** Receives the connection failure immediately before a safe read is retried. */
+    public interface FileTransferRetryListener {
+        void onRetry(IOException failure);
+    }
+
+    /**
      * Sends a request to the paired StarCore file-transfer endpoint using its pinned TLS certificate.
      * A null body selects GET, while a non-null body, including an empty byte array, selects POST.
      */
-    public byte[] requestFileTransfer(String action, Map<String, String> arguments, byte[] postBody) throws IOException {
+    public byte[] requestFileTransfer(String action, Map<String, String> arguments, byte[] postBody,
+                                      FileTransferRetryListener retryListener) throws IOException {
         long started = System.nanoTime();
         try {
-            OkHttpClient client = getFileTransferClient();
+            OkHttpClient client = getPairedExtensionClient();
             HttpUrl url = getCompleteUrl(getHttpsUrl(true), "file-transfer", null);
             Request request = buildFileTransferRequest(url, action, arguments, postBody);
-            return executeFileTransferRequest(client, request, action);
+            return executeFileTransferRequest(client, request, action, retryListener);
         } catch (IOException error) {
             String detail = error instanceof HostFileTransferException
                     ? "HTTP " + ((HostFileTransferException) error).getStatusCode()
@@ -962,7 +1039,8 @@ public class NvHTTP {
     }
 
     /** Retry one interrupted read from its original position using the same paired TLS client. */
-    static byte[] executeFileTransferRequest(OkHttpClient client, Request request, String action) throws IOException {
+    static byte[] executeFileTransferRequest(OkHttpClient client, Request request, String action,
+                                             FileTransferRetryListener retryListener) throws IOException {
         try {
             return requestFileTransferOnce(client, request, action);
         } catch (IOException error) {
@@ -970,6 +1048,7 @@ public class NvHTTP {
                     || !isFileTransferDisconnect(error)) {
                 throw error;
             }
+            retryListener.onRetry(error);
             client.connectionPool().evictAll();
             return requestFileTransferOnce(client, request, action);
         }
@@ -996,13 +1075,13 @@ public class NvHTTP {
         return new ConnectionPool(1, 3, TimeUnit.SECONDS);
     }
 
-    private synchronized OkHttpClient getFileTransferClient() throws IOException {
+    private synchronized OkHttpClient getPairedExtensionClient() throws IOException {
         final X509Certificate pairedCert = serverCert;
         if (pairedCert == null) {
             throw new HostFileTransferException(401, "unpaired");
         }
-        if (fileTransferClient != null && pairedCert.equals(fileTransferServerCert)) {
-            return fileTransferClient;
+        if (pairedExtensionClient != null && pairedCert.equals(pairedExtensionServerCert)) {
+            return pairedExtensionClient;
         }
 
         X509TrustManager pinnedTrust = new X509TrustManager() {
@@ -1023,7 +1102,7 @@ public class NvHTTP {
                 }
             }
         };
-        fileTransferClient = httpClientLongConnectTimeout.newBuilder()
+        pairedExtensionClient = httpClientLongConnectTimeout.newBuilder()
                 .sslSocketFactory(new FileTransferTlsSocketFactory(keyManager, pinnedTrust), pinnedTrust)
                 .hostnameVerifier((hostname, session) -> {
                     try {
@@ -1039,8 +1118,8 @@ public class NvHTTP {
                 .retryOnConnectionFailure(false)
                 .callTimeout(15, TimeUnit.SECONDS)
                 .build();
-        fileTransferServerCert = pairedCert;
-        return fileTransferClient;
+        pairedExtensionServerCert = pairedCert;
+        return pairedExtensionClient;
     }
 
     /** Encode file paths, names and other arguments as individual query parameters. */
@@ -1145,14 +1224,39 @@ public class NvHTTP {
         }
     }
 
-    public boolean requestMicUplink(ConnectionContext context) throws IOException, XmlPullParserException {
-        String xmlStr = openHttpConnectionToString(
-                httpClientLongConnectTimeout,
-                getHttpsUrl(true),
-                "mic-uplink",
-                "uniqueid=" + uniqueId);
+    /** Distinguishes a missing microphone endpoint from a StarCore session that cannot use it. */
+    static boolean parseMicUplinkEnabled(String xml) throws IOException, XmlPullParserException {
+        String enabled;
+        try {
+            enabled = getXmlString(xml, "axiMicEnabled", false);
+        } catch (HostHttpResponseException error) {
+            if (HostMicUplinkUnavailableException.isMissingStatus(error.getErrorCode()) &&
+                    getXmlString(new StringReader(xml), "axiMicEnabled", false, false) == null) {
+                throw new HostMicUplinkUnavailableException();
+            }
+            throw error;
+        }
+        if (enabled == null) {
+            throw new HostMicUplinkUnavailableException();
+        }
+        return "1".equals(enabled);
+    }
 
-        context.negotiatedMicUplinkEnabled = "1".equals(getXmlString(xmlStr, "axiMicEnabled", false));
+    public boolean requestMicUplink(ConnectionContext context) throws IOException, XmlPullParserException {
+        HttpUrl url = getHttpsUrl(true);
+        String xmlStr;
+        try {
+            xmlStr = openHttpConnectionToString(httpClientLongConnectTimeout, url, "mic-uplink", "uniqueid=" + uniqueId);
+        } catch (FileNotFoundException error) {
+            throw new HostMicUplinkUnavailableException();
+        } catch (HostHttpResponseException error) {
+            if (HostMicUplinkUnavailableException.isMissingStatus(error.getErrorCode())) {
+                throw new HostMicUplinkUnavailableException();
+            }
+            throw error;
+        }
+
+        context.negotiatedMicUplinkEnabled = parseMicUplinkEnabled(xmlStr);
         if (!context.negotiatedMicUplinkEnabled) {
             context.negotiatedMicPort = 0;
             context.negotiatedMicSessionId = 0;

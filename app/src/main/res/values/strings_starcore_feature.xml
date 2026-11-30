@@ -1,7 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="mic_uplink_feature_name">麦克风</string>
     <string name="starcore_feature_guide_title">需要星核 PC 端</string>
     <string name="starcore_feature_guide_message">当前主机不支持%1$s。请在电脑上安装或更新星核 PC 端，然后重新连接主机。</string>
     <string name="starcore_feature_guide_open">查看星核</string>
     <string name="starcore_feature_guide_no_browser">无法打开浏览器</string>
+    <string name="clipboard_sync_name">剪贴板同步</string>
+    <string name="clipboard_sync_to_pc">发送到 PC 剪贴板</string>
+    <string name="clipboard_sync_from_pc">从 PC 复制到手机</string>
+    <string name="clipboard_type_text">发送为键盘输入</string>
+    <string name="clipboard_pc_history">PC 剪贴板历史</string>
+    <string name="clipboard_sync_sent">已复制到 PC 剪贴板</string>
+    <string name="clipboard_sync_received">已复制到手机剪贴板</string>
+    <string name="clipboard_sync_phone_empty">手机剪贴板没有可发送的纯文本</string>
+    <string name="clipboard_sync_pc_empty">PC 剪贴板没有可复制的纯文本</string>
+    <string name="clipboard_sync_too_large">文字过长，最多可同步 64 KB</string>
+    <string name="clipboard_sync_pc_busy">PC 剪贴板正在使用，请重试</string>
+    <string name="clipboard_sync_in_progress">正在同步剪贴板</string>
+    <string name="clipboard_sync_session_unavailable">当前串流会话不可用，请重新连接后再试</string>
+    <string name="clipboard_sync_failed">剪贴板同步失败，请重试</string>
 </resources>

@@ -12,6 +12,7 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.bitmap.GlideBitmapDrawable;
 import com.limelight.binding.PlatformBinding;
+import com.limelight.log.StreamLogStore;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.grid.AppGridAdapter;
@@ -409,6 +410,8 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                 });
             } catch (IOException | XmlPullParserException failure) {
                 LimeLog.warning("Remote Play app refresh failed: " + failure.getClass().getSimpleName());
+                StreamLogStore.recordFeatureEvent(this, "REMOTE_PLAY",
+                        "stage=app_list result=" + failure.getClass().getSimpleName());
                 runOnUiThread(() -> {
                     if (generation == remoteGeneration) {
                         closeRemoteBridge();

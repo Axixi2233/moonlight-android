@@ -64,7 +64,7 @@ public class StreamLogFilesActivity extends BaseActivity {
         row.setClickable(true);
 
         TextView title = new TextView(this);
-        title.setText(file.getName());
+        title.setText(StreamLogStore.getDisplayName(file));
         title.setTextColor(0xFFFFFFFF);
         title.setTextSize(14);
         title.setSingleLine(true);
@@ -84,7 +84,7 @@ public class StreamLogFilesActivity extends BaseActivity {
 
     private void showActions(File file) {
         new AlertDialog.Builder(this)
-                .setTitle(file.getName())
+                .setTitle(StreamLogStore.getDisplayName(file))
                 .setItems(new String[]{"查看", "导出", "删除"}, (dialog, which) -> {
                     if (which == 0) {
                         showPreview(file);
@@ -102,7 +102,7 @@ public class StreamLogFilesActivity extends BaseActivity {
     private void showPreview(File file) {
         String content = StreamLogStore.readPreview(this, file, 24000);
         new AlertDialog.Builder(this)
-                .setTitle(file.getName())
+                .setTitle(StreamLogStore.getDisplayName(file))
                 .setMessage(content.isEmpty() ? "日志内容为空" : content)
                 .setPositiveButton("关闭", null)
                 .setNeutralButton("导出", (dialog, which) -> exportFile(file))

@@ -17,6 +17,7 @@ import android.widget.Toast;
 import com.limelight.AppView;
 import com.limelight.Game;
 import com.limelight.LimeLog;
+import com.limelight.log.StreamLogStore;
 import com.limelight.PcView;
 import com.limelight.R;
 import com.limelight.ui.AppDialog;
@@ -223,6 +224,7 @@ public final class RemotePlaySetup {
         connect.setOnClickListener(v -> {
             String invite = address.getText().toString().trim();
             if (!invite.startsWith("mpr1:")) {
+                StreamLogStore.recordFeatureEvent(parent, "REMOTE_PLAY", "stage=bind result=invalid_invite_format");
                 address.setError(parent.getString(R.string.remote_play_invalid_address));
                 return;
             }
@@ -234,14 +236,20 @@ public final class RemotePlaySetup {
             new Thread(() -> {
                 RemotePlayBinding result = null;
                 int error = R.string.remote_play_unavailable;
+                String outcome = "bound";
+                boolean rebind = previous != null;
+                long started = android.os.SystemClock.elapsedRealtime();
                 try {
                     result = RemotePlayBinding.redeem(parent, computer.uuid, invite, previous);
                 } catch (RemotePlayBinding.Rejected rejected) {
+                    outcome = bindingStatus(rejected);
                     error = "wrong_host".equals(rejected.status) ? R.string.remote_play_wrong_host
                             : R.string.remote_play_invalid_address;
-                } catch (IOException | JSONException | IllegalArgumentException ignored) {
-                    // Binding information and invitation strings are private.
+                } catch (IOException | JSONException | IllegalArgumentException failure) {
+                    outcome = failure.getClass().getSimpleName();
                 }
+                StreamLogStore.recordFeatureEvent(parent, "REMOTE_PLAY", "stage=" + (rebind ? "rebind" : "bind")
+                        + " result=" + outcome + " elapsed_ms=" + (android.os.SystemClock.elapsedRealtime() - started));
                 RemotePlayBinding bound = result;
                 int message = error;
                 parent.runOnUiThread(() -> {
@@ -370,6 +378,19 @@ public final class RemotePlaySetup {
         return null;
     }
 
+    private static String bindingStatus(RemotePlayBinding.Rejected rejection) {
+        switch (rejection.status) {
+            case "revoked":
+            case "wrong_host":
+            case "invalid_invite":
+            case "invalid_device":
+            case "unavailable":
+                return rejection.status;
+            default:
+                return "rejected";
+        }
+    }
+
     private static void prepare(Activity parent, NvApp app, ComputerDetails computer,
                                 ComputerManagerService.ComputerManagerBinder manager, RemotePlayBinding binding) {
         cancel(parent);
@@ -386,6 +407,8 @@ public final class RemotePlaySetup {
         boolean returningToList = app == null && parent instanceof AppView;
         new Thread(() -> {
             boolean revoked = false;
+            String stage = "bridge";
+            long started = android.os.SystemClock.elapsedRealtime();
             try {
                 TailcatNetwork.initialize(parent);
                 RemotePlayBridge bridge = openBridge(binding, returningToList, cancelled);
@@ -397,15 +420,23 @@ public final class RemotePlaySetup {
                     release(loadingBridge.getAndSet(null));
                     return;
                 }
+                stage = "authorization";
                 RemotePlayBinding.status(bridge.openBindingChannel(), computer.uuid);
                 if (!cancelled.get()) {
-                    LimeLog.info("Tailcat initial path: " + discoverPath(bridge));
+                    StreamNetworkPath path = discoverPath(bridge);
+                    LimeLog.info("Tailcat initial path: " + path);
+                    StreamLogStore.recordFeatureEvent(parent, "REMOTE_PLAY", "stage=prepare result=ok path=" + path.name()
+                            + " elapsed_ms=" + (android.os.SystemClock.elapsedRealtime() - started));
                 }
             } catch (IOException | IllegalArgumentException | JSONException failure) {
                 revoked = failure instanceof RemotePlayBinding.Rejected &&
                         "revoked".equals(((RemotePlayBinding.Rejected) failure).status);
                 if (!cancelled.get()) {
                     LimeLog.warning("Remote Play setup failed: " + failure.getClass().getSimpleName());
+                    String result = failure instanceof RemotePlayBinding.Rejected
+                            ? bindingStatus((RemotePlayBinding.Rejected) failure) : failure.getClass().getSimpleName();
+                    StreamLogStore.recordFeatureEvent(parent, "REMOTE_PLAY", "stage=" + stage + " result=" + result
+                            + " elapsed_ms=" + (android.os.SystemClock.elapsedRealtime() - started));
                 }
                 release(loadingBridge.getAndSet(null));
             }

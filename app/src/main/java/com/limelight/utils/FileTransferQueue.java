@@ -18,6 +18,8 @@ import android.webkit.MimeTypeMap;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.nvstream.http.FileTransferConnectionException;
+import com.limelight.nvstream.http.HostFileTransferException;
+import com.limelight.log.StreamLogStore;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -102,6 +104,8 @@ public final class FileTransferQueue implements AutoCloseable {
         private final String version;
         // Created and removed by the queue worker, including cleanup of abandoned jobs.
         private Uri partialDownload;
+        private final String trace = UUID.randomUUID().toString();
+        private String stage;
         private long attempt;
         private boolean cancelRequested;
         private boolean committing;
@@ -253,6 +257,8 @@ public final class FileTransferQueue implements AutoCloseable {
     private void requestCancellation(Job job) {
         if (job.state == State.QUEUED) {
             job.state = State.CANCELED;
+            job.stage = "queued";
+            logJob(job, "canceled");
             if (job.incoming) {
                 executor.execute(() -> discardPartialDownload(job));
             }
@@ -269,6 +275,8 @@ public final class FileTransferQueue implements AutoCloseable {
             }
             job.state = State.TRANSFERRING;
         }
+        job.stage = job.incoming ? "destination" : "source";
+        logJob(job, attempt == 1 ? "start" : "retry");
         try {
             if (job.incoming) {
                 download(job);
@@ -285,6 +293,7 @@ public final class FileTransferQueue implements AutoCloseable {
                 }
                 job.state = State.COMPLETED;
             }
+            logJob(job, "complete");
         } catch (IOException | RuntimeException e) {
             boolean discard;
             synchronized (this) {
@@ -301,11 +310,43 @@ public final class FileTransferQueue implements AutoCloseable {
                             : message == null ? e.getClass().getSimpleName() : message;
                     job.state = State.FAILED;
                 }
+                logJob(job, job.state == State.CANCELED ? "canceled" : "failed:" + diagnosticError(e));
             }
             if (discard) {
                 discardPartialDownload(job);
             }
         }
+    }
+
+    /** Formats only safe error categories from exceptions and the file transfer protocol. */
+    public static String diagnosticError(Throwable error) {
+        if (error instanceof HostFileTransferException) {
+            HostFileTransferException host = (HostFileTransferException) error;
+            String reason = host.getReason();
+            switch (reason) {
+                case "disabled":
+                case "no_stream":
+                case "invalid_file":
+                case "storage_unavailable":
+                case "missing_upload":
+                case "busy":
+                case "invalid_request":
+                case "unsupported":
+                case "unpaired":
+                    return "http_" + host.getStatusCode() + ":" + reason;
+                default:
+                    return "http_" + host.getStatusCode();
+            }
+        }
+        return error.getClass().getSimpleName() + (error.getCause() == null ? ""
+                : ":" + error.getCause().getClass().getSimpleName());
+    }
+
+    private void logJob(Job job, String result) {
+        StreamLogStore.recordFeatureEvent(context, "FILE_TRANSFER", "trace=" + job.trace
+                + " direction=" + (job.incoming ? "download" : "upload") + " stage=" + job.stage
+                + " attempt=" + job.attempt + " bytes=" + job.transferred + " total=" + job.size
+                + " result=" + result);
     }
 
     private void upload(Job job) throws IOException {
@@ -364,19 +405,24 @@ public final class FileTransferQueue implements AutoCloseable {
         String id = UUID.randomUUID().toString();
         Map<String, String> args = new HashMap<>();
         args.put("id", id);
+        args.put("trace", job.trace);
         args.put("name", job.name);
         args.put("size", Long.toString(job.size));
-        Map<String, String> idOnly = Collections.singletonMap("id", id);
+        Map<String, String> idOnly = new HashMap<>();
+        idOnly.put("id", id);
+        idOnly.put("trace", job.trace);
         boolean began = false;
         boolean completed = false;
         try {
             try (InputStream input = staged == null ? openSource(job.source) : new FileInputStream(staged)) {
                 checkActive(job);
                 began = true;
+                job.stage = "begin";
                 request.request("begin", args, EMPTY_POST);
                 sendChunks(job, idOnly, input);
             }
             startCommit(job);
+            job.stage = "finish";
             byte[] response = request.request("finish", idOnly, EMPTY_POST);
             completed = true;
             try {
@@ -400,6 +446,7 @@ public final class FileTransferQueue implements AutoCloseable {
         Map<String, String> args = new HashMap<>(id);
         while (job.transferred < job.size) {
             checkActive(job);
+            job.stage = "source";
             int bytes = (int) Math.min(buffer.length, job.size - job.transferred);
             int filled = 0;
             while (filled < bytes) {
@@ -412,11 +459,13 @@ public final class FileTransferQueue implements AutoCloseable {
             }
             args.put("offset", Long.toString(job.transferred));
             long started = System.nanoTime();
+            job.stage = "write";
             request.request("write", args, bytes == buffer.length ? buffer : Arrays.copyOf(buffer, bytes));
             job.transferred += bytes;
             pace(job, started, bytes);
         }
         checkActive(job);
+        job.stage = "source";
         if (input.read() != -1) {
             throw new IOException("Selected file grew during upload");
         }
@@ -432,6 +481,7 @@ public final class FileTransferQueue implements AutoCloseable {
             receiveChunks(job, output);
         }
         startCommit(job);
+        job.stage = "publish";
         Uri destination = job.partialDownload;
         if (usesMediaStore(job)) {
             publishMediaDownload(destination);
@@ -444,10 +494,13 @@ public final class FileTransferQueue implements AutoCloseable {
     private OutputStream openDownload(Job job) throws IOException {
         if (job.partialDownload != null) {
             try {
-                return reopenPartialDownload(job);
+                OutputStream output = reopenPartialDownload(job);
+                logJob(job, "resume");
+                return output;
             } catch (IOException | RuntimeException e) {
                 // Some document providers do not support reopening a file for random access.
                 LimeLog.warning("Restarting StarCore download: " + e.getClass().getSimpleName());
+                logJob(job, "restart_from_zero:" + diagnosticError(e));
                 discardPartialDownload(job);
             }
         }
@@ -497,6 +550,7 @@ public final class FileTransferQueue implements AutoCloseable {
 
     private void receiveChunks(Job job, OutputStream output) throws IOException {
         Map<String, String> query = new HashMap<>();
+        query.put("trace", job.trace);
         query.put("share", Long.toString(job.share));
         query.put("path", job.path);
         query.put("size", Long.toString(job.size));
@@ -505,12 +559,14 @@ public final class FileTransferQueue implements AutoCloseable {
             checkActive(job);
             query.put("offset", Long.toString(job.transferred));
             long started = System.nanoTime();
+            job.stage = "read";
             byte[] chunk = request.request("read", query, null);
             int expected = (int) Math.min(CHUNK_SIZE, job.size - job.transferred);
             if (chunk == null || chunk.length != expected) {
                 throw new IOException("Host returned an incomplete file");
             }
             checkActive(job);
+            job.stage = "destination";
             output.write(chunk);
             job.transferred += chunk.length;
             pace(job, started, chunk.length);

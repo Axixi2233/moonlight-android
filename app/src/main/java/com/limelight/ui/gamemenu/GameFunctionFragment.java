@@ -5,6 +5,7 @@ import android.view.View;
 import android.widget.ImageButton;
 import android.widget.TextView;
 
+import com.limelight.Game;
 import com.limelight.R;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuDialog;
 
@@ -42,6 +43,8 @@ public class GameFunctionFragment extends BaseGameMenuDialog implements View.OnC
         v.findViewById(R.id.btn_task_manager).setOnClickListener(this);
         v.findViewById(R.id.btn_sleep).setOnClickListener(this);
         v.findViewById(R.id.btn_shutdown).setOnClickListener(this);
+        v.findViewById(R.id.btn_clipboard_to_pc).setOnClickListener(view -> syncClipboard(true));
+        v.findViewById(R.id.btn_clipboard_from_pc).setOnClickListener(view -> syncClipboard(false));
         v.findViewById(R.id.btn_clipboard_send).setOnClickListener(this);
         v.findViewById(R.id.btn_reboot).setOnClickListener(this);
         v.findViewById(R.id.btn_open_setting).setOnClickListener(this);
@@ -56,6 +59,12 @@ public class GameFunctionFragment extends BaseGameMenuDialog implements View.OnC
         v.findViewById(R.id.btn_display_2).setOnClickListener(this);
         v.findViewById(R.id.btn_display_3).setOnClickListener(this);
         v.findViewById(R.id.btn_display_4).setOnClickListener(this);
+    }
+
+    private void syncClipboard(boolean toPc) {
+        if (getActivity() instanceof Game) {
+            ((Game) getActivity()).syncClipboard(toPc);
+        }
     }
 
     public void setTitle(String title) {

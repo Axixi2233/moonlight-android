@@ -33,6 +33,7 @@ import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostHttpResponseException;
+import com.limelight.nvstream.http.HostMicUplinkUnavailableException;
 import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
@@ -50,6 +51,7 @@ public class NvConnection {
     private final Context appContext;
     private MicUplinkConnection micUplinkConnection;
     private String lastMicUplinkMessage;
+    private boolean micUplinkUnsupported;
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
@@ -144,19 +146,42 @@ public class NvConnection {
         lastMicUplinkMessage = "mic-uplink stopped";
     }
 
+    /** Reports whether the last microphone request found an unsupported host. */
+    public synchronized boolean isMicUplinkUnsupported() {
+        return micUplinkUnsupported;
+    }
+
+    /** Negotiate with the host before requesting permission to capture local audio. */
+    public synchronized boolean prepareMicUplink() {
+        micUplinkUnsupported = false;
+        try {
+            NvHTTP http = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
+            if (http.requestMicUplink(context)) {
+                lastMicUplinkMessage = null;
+                return true;
+            }
+            lastMicUplinkMessage = "Host did not enable mic-uplink";
+        } catch (HostMicUplinkUnavailableException error) {
+            micUplinkUnsupported = true;
+            lastMicUplinkMessage = error.getMessage();
+        } catch (Exception error) {
+            lastMicUplinkMessage = "mic-uplink unavailable: " + error.getMessage();
+            LimeLog.warning(lastMicUplinkMessage);
+        }
+        return false;
+    }
+
     public synchronized boolean startMicUplink() {
         if (micUplinkConnection != null) {
+            micUplinkUnsupported = false;
             lastMicUplinkMessage = "mic-uplink is already active";
             return true;
         }
+        if (!prepareMicUplink()) {
+            return false;
+        }
 
         try {
-            NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
-            if (!h.requestMicUplink(context)) {
-                lastMicUplinkMessage = "Host did not enable mic-uplink";
-                return false;
-            }
-
             LimeLog.info("Starting mic-uplink with host=" + context.serverAddress.address +
                     " port=" + context.negotiatedMicPort +
                     " sessionId=" + Integer.toUnsignedString(context.negotiatedMicSessionId) +

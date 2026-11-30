@@ -8,6 +8,10 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Process;
+import android.preference.PreferenceManager;
+
+import com.limelight.BuildConfig;
+import com.limelight.preferences.PreferenceConfiguration;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -26,6 +30,9 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -36,6 +43,52 @@ public final class StreamLogStore {
     private static final String ACTIVE_STARTED_AT_KEY = "active_started_at";
     private static final int MAX_FILES = 50;
     private static final long MAX_BYTES = 40L * 1024L * 1024L;
+
+    private static final int MAX_FEATURE_BYTES = 256 * 1024;
+    private static final String FEATURE_LOG_NAME = "stream-features.log";
+    private static final String PREVIOUS_FEATURE_LOG_NAME = "stream-features-previous.log";
+    private static final ThreadPoolExecutor FEATURE_WRITER = new ThreadPoolExecutor(
+            1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(256),
+            runnable -> new Thread(runnable, "StreamFeatureLog"), new ThreadPoolExecutor.DiscardPolicy());
+
+    /**
+     * Records a bounded diagnostic event, even when no streaming Activity has opened.
+     * Callers must supply only internal event fields, never filenames, paths or credentials.
+     */
+    public static void recordFeatureEvent(Context context, String category, String fields) {
+        Context app = context.getApplicationContext();
+        if (PreferenceManager.getDefaultSharedPreferences(app).getBoolean(
+                PreferenceConfiguration.ENABLE_STREAM_SESSION_LOGGING_STRING, false)) {
+            long timestamp = System.currentTimeMillis();
+            FEATURE_WRITER.execute(() -> writeFeatureEvent(app, timestamp, category, fields));
+        }
+    }
+
+    private static synchronized void writeFeatureEvent(Context context, long timestamp, String category, String fields) {
+        File directory = getDirectory(context);
+        if (!directory.isDirectory() && !directory.mkdirs()) return;
+        File current = new File(directory, FEATURE_LOG_NAME);
+        boolean append = current.length() < MAX_FEATURE_BYTES;
+        if (!append) {
+            File previous = new File(directory, PREVIOUS_FEATURE_LOG_NAME);
+            if ((!previous.exists() || previous.delete()) && current.renameTo(previous)) {
+                append = true;
+            }
+        }
+        boolean newFile = !append || current.length() == 0;
+        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
+                new FileOutputStream(current, append), StandardCharsets.UTF_8))) {
+            if (newFile) {
+                writer.write("远程游玩与文件传输诊断 · " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
+                writer.newLine();
+            }
+            writer.write(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(new Date(timestamp))
+                    + " [" + category + "] " + fields);
+            writer.newLine();
+        } catch (IOException ignored) {
+            // Diagnostics must not interrupt streaming or transfers.
+        }
+    }
 
     private StreamLogStore() {
     }
@@ -139,6 +192,13 @@ public final class StreamLogStore {
         }
         File traceFile = traceFileFor(file);
         return traceFile.isFile() && traceFile.length() > 0L;
+    }
+
+    public static String getDisplayName(File file) {
+        String name = file.getName();
+        if (FEATURE_LOG_NAME.equals(name)) return "远程游玩与文件传输诊断";
+        if (PREVIOUS_FEATURE_LOG_NAME.equals(name)) return "远程游玩与文件传输诊断（上一份）";
+        return name;
     }
 
     public static String getSuggestedExportName(Context context, File file) {

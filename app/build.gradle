@@ -179,4 +179,5 @@ dependencies {
     implementation 'com.github.bumptech.glide:glide:3.8.0'
     implementation 'org.apmem.tools:layouts:1.10@aar'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'net.sf.kxml:kxml2:2.3.0'
 }

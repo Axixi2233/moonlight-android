@@ -44,6 +44,7 @@ import com.limelight.utils.RemotePlaySetup;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
+import com.limelight.nvstream.http.HostFileTransferException;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.input.KeyboardPacket;
 // EXTENSION DEVELOPMENT [EXT-IME-ASCII-INPUT] [MODIFIED] BEGIN
@@ -55,12 +56,14 @@ import com.limelight.haptics.PcmHapticsBackend;
 import com.limelight.log.HapticsTelemetry;
 import com.limelight.log.StreamNetworkMonitor;
 import com.limelight.log.StreamSessionLogger;
+import com.limelight.log.StreamLogStore;
 import com.limelight.log.StreamTelemetryReporter;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.gamemenu.GameFileTransferFragment;
 import com.limelight.ui.gamemenu.GameMenuFragment;
 import com.limelight.ui.AppDialog;
+import com.limelight.ui.StarCoreFeatureGuide;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuFragmentDialog;
 import com.limelight.ui.StreamView;
@@ -89,6 +92,7 @@ import android.app.Service;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ClipDescription;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -163,6 +167,7 @@ import java.security.cert.X509Certificate;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 
 public class Game extends Activity implements SurfaceHolder.Callback,
@@ -386,13 +391,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean remoteNativeStopPending;
     private boolean remoteTeardownRequested;
     private volatile boolean tailcatSession;
+    private StreamNetworkPath lastLoggedRemotePath;
     private volatile StreamNetworkPath ordinaryNetworkPath = StreamNetworkPath.UNKNOWN;
     private volatile String ordinaryNetworkAddress;
 
     private ViewParent rootView;
 
     private StreamReqBean streamReqBean;
-    private NvHTTP fileTransferHttp;
+    private NvHTTP pairedExtensionHttp;
+    private boolean clipboardRequestInProgress;
     private FileTransferQueue fileTransferQueue;
     private static final int FILE_TRANSFER_ACTIVITY_REQUEST = 0x4781;
     private boolean fileTransferExternalActivity;
@@ -6169,19 +6176,45 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     /** Use the same paired endpoint as the active stream, reusing the HTTP instance across chunks. */
     public byte[] requestFileTransfer(String action, Map<String, String> arguments, byte[] postBody)
             throws IOException {
-        return getFileTransferHttp().requestFileTransfer(action, arguments, postBody);
+        Map<String, String> query;
+        if (arguments != null && arguments.containsKey("trace")) {
+            query = arguments;
+        } else {
+            query = arguments == null ? new HashMap<>() : new HashMap<>(arguments);
+            query.put("trace", UUID.randomUUID().toString());
+        }
+        long started = SystemClock.elapsedRealtime();
+        try {
+            byte[] result = getPairedExtensionHttp().requestFileTransfer(action, query, postBody,
+                    failure -> logFileRequest(action, query, started,
+                            "retrying:" + FileTransferQueue.diagnosticError(failure)));
+            if ("info".equals(action) || "list".equals(action)) {
+                logFileRequest(action, query, started, "ok");
+            }
+            return result;
+        } catch (IOException failure) {
+            logFileRequest(action, query, started, FileTransferQueue.diagnosticError(failure));
+            throw failure;
+        }
     }
 
-    private synchronized NvHTTP getFileTransferHttp() throws IOException {
+    private void logFileRequest(String action, Map<String, String> query, long started, String result) {
+        String offset = query.get("offset");
+        StreamLogStore.recordFeatureEvent(this, "FILE_TRANSFER", "trace=" + query.get("trace")
+                + " stage=" + action + " offset=" + (offset == null ? "0" : offset) + " result=" + result
+                + " elapsed_ms=" + (SystemClock.elapsedRealtime() - started));
+    }
+
+    private synchronized NvHTTP getPairedExtensionHttp() throws IOException {
         StreamReqBean request = streamReqBean;
         if (!connected || request == null || request.getServerCert() == null) {
             throw new IOException(getString(R.string.file_transfer_unavailable_session));
         }
-        if (fileTransferHttp == null) {
-            fileTransferHttp = new NvHTTP(request.getActiveAddress(), request.getHttpsPort(),
+        if (pairedExtensionHttp == null) {
+            pairedExtensionHttp = new NvHTTP(request.getActiveAddress(), request.getHttpsPort(),
                     request.getUniqueId(), request.getServerCert(), request.getCryptoProvider());
         }
-        return fileTransferHttp;
+        return pairedExtensionHttp;
     }
 
     /** Retain the game menu while an Android document picker or viewer covers the stream. */
@@ -6828,6 +6861,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void emitSessionTelemetry() {
+        if (tailcatSession && connected && streamSessionLogger != null) {
+            StreamNetworkPath path = getRemoteNetworkObservation().path;
+            if (lastLoggedRemotePath != path) {
+                String fields = "stage=path previous=" + (lastLoggedRemotePath == null ? "none" : lastLoggedRemotePath.name())
+                        + " current=" + path.name();
+                logSessionInfo("REMOTE_PLAY", fields);
+                StreamLogStore.recordFeatureEvent(this, "REMOTE_PLAY", fields);
+                lastLoggedRemotePath = path;
+            }
+        }
         StreamTelemetryReporter reporter = streamTelemetryReporter;
         PerfOverlayStats stats = latestSessionPerfStats;
         if (reporter == null || stats == null) {
@@ -7011,6 +7054,128 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
+    /** Copy plain text once in the selected direction for the current streaming session. */
+    public void syncClipboard(boolean toPc) {
+        if (!activityResumed || !connected) {
+            showClipboardStatus(R.string.clipboard_sync_session_unavailable);
+            return;
+        }
+        if (clipboardRequestInProgress) {
+            showClipboardStatus(R.string.clipboard_sync_in_progress);
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            showClipboardStatus(R.string.clipboard_sync_failed);
+            return;
+        }
+        String text = null;
+        if (toPc) {
+            try {
+                ClipData clip = clipboard.getPrimaryClip();
+                if (clip == null || clip.getItemCount() == 0 ||
+                        !clip.getDescription().hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) {
+                    showClipboardStatus(R.string.clipboard_sync_phone_empty);
+                    return;
+                }
+                CharSequence currentText = clip.getItemAt(0).getText();
+                if (currentText == null || currentText.length() == 0) {
+                    showClipboardStatus(R.string.clipboard_sync_phone_empty);
+                    return;
+                }
+                text = currentText.toString();
+            } catch (SecurityException error) {
+                showClipboardStatus(R.string.clipboard_sync_failed);
+                return;
+            }
+        }
+        String outgoing = text;
+        StreamReqBean request = streamReqBean;
+        clipboardRequestInProgress = true;
+        new Thread(() -> {
+            try {
+                String incoming = getPairedExtensionHttp().requestClipboard(outgoing);
+                runOnUiThread(() -> {
+                    clipboardRequestInProgress = false;
+                    if (!canApplyClipboardResult(request)) {
+                        return;
+                    }
+                    if (!toPc) {
+                        try {
+                            clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.clipboard_sync_name), incoming));
+                        } catch (SecurityException error) {
+                            logClipboardResult(false, "clipboard_write_failed");
+                            showClipboardStatus(R.string.clipboard_sync_failed);
+                            return;
+                        }
+                    }
+                    logClipboardResult(toPc, "ok");
+                    showClipboardStatus(toPc ? R.string.clipboard_sync_sent : R.string.clipboard_sync_received);
+                });
+            } catch (IOException error) {
+                String reason = clipboardError(error);
+                logClipboardResult(toPc, reason);
+                runOnUiThread(() -> {
+                    clipboardRequestInProgress = false;
+                    if (!canApplyClipboardResult(request)) {
+                        return;
+                    }
+                    switch (reason) {
+                        case "unsupported":
+                            StarCoreFeatureGuide.show(this, R.string.clipboard_sync_name);
+                            break;
+                        case "clipboard_empty":
+                            showClipboardStatus(R.string.clipboard_sync_pc_empty);
+                            break;
+                        case "clipboard_too_large":
+                            showClipboardStatus(R.string.clipboard_sync_too_large);
+                            break;
+                        case "clipboard_busy":
+                            showClipboardStatus(R.string.clipboard_sync_pc_busy);
+                            break;
+                        case "clipboard_session_unavailable":
+                            showClipboardStatus(R.string.clipboard_sync_session_unavailable);
+                            break;
+                        default:
+                            showClipboardStatus(R.string.clipboard_sync_failed);
+                    }
+                });
+            }
+        }, "ClipboardSync").start();
+    }
+
+    private boolean canApplyClipboardResult(StreamReqBean request) {
+        return request == streamReqBean && connected && activityResumed && !isFinishing() && !isDestroyed();
+    }
+
+    private static String clipboardError(IOException error) {
+        if (error instanceof HostFileTransferException) {
+            HostFileTransferException host = (HostFileTransferException) error;
+            switch (host.getReason()) {
+                case "unsupported":
+                case "clipboard_empty":
+                case "clipboard_busy":
+                case "clipboard_too_large":
+                case "clipboard_invalid_text":
+                case "clipboard_session_unavailable":
+                case "clipboard_unavailable":
+                    return host.getReason();
+                default:
+                    return "http_" + host.getStatusCode();
+            }
+        }
+        return error.getClass().getSimpleName();
+    }
+
+    private void logClipboardResult(boolean toPc, String result) {
+        StreamLogStore.recordFeatureEvent(this, "CLIPBOARD",
+                "direction=" + (toPc ? "to_pc" : "to_phone") + " result=" + result);
+    }
+
+    private void showClipboardStatus(int message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
     public void sendClipboardText(){
         if(conn==null){
             return;
@@ -7086,7 +7251,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     //开启关闭 麦克风
     public void switchMic(){
-        if (conn == null || micToggleInFlight) {
+        if (conn == null || micToggleInFlight || awaitingRecordAudioPermission) {
             return;
         }
 
@@ -7102,30 +7267,30 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return;
         }
 
-        if (!isRecordAudioPermissionGranted()) {
-            if (awaitingRecordAudioPermission) {
-                return;
-            }
-
-            pendingMicToggleAfterPermission = true;
-            awaitingRecordAudioPermission = true;
-            requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO_PERMISSION);
-            return;
-        }
-
+        boolean canRecord = isRecordAudioPermissionGranted();
         micToggleInFlight = true;
         final NvConnection currentConn = conn;
         new Thread(() -> {
-            boolean started = currentConn.startMicUplink();
+            boolean ready = canRecord ? currentConn.startMicUplink() : currentConn.prepareMicUplink();
+            boolean unsupported = currentConn.isMicUplinkUnsupported();
             String message = currentConn.getLastMicUplinkMessage();
             runOnUiThread(() -> {
                 micToggleInFlight = false;
-                if (started) {
-                    micStatus = 1;
-                } else {
-                    micStatus = 0;
+                if (conn != currentConn || !connected || isFinishing()) {
+                    return;
+                }
+                if (!ready && unsupported) {
+                    StarCoreFeatureGuide.show(this, R.string.mic_uplink_feature_name);
+                    return;
+                }
+                if (ready && !canRecord) {
+                    pendingMicToggleAfterPermission = true;
+                    awaitingRecordAudioPermission = true;
+                    requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO_PERMISSION);
+                    return;
                 }
 
+                micStatus = ready ? 1 : 0;
                 if (message != null && !message.isEmpty()) {
                     Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
                 }
