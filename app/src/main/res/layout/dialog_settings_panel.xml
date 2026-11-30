@@ -45,7 +45,7 @@
             android:layout_height="44dp"
             android:padding="11dp"
             android:background="@drawable/ic_game_menu_btn_side_selector"
-            android:src="@drawable/ic_transition_slide"
+            android:src="@drawable/ic_settings_tune"
             android:contentDescription="@string/settings_profile_switch"
             android:visibility="gone" />
     </LinearLayout>
