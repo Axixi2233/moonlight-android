@@ -77,28 +77,68 @@
         android:visibility="gone"
         android:text="根据svr获取"/>
 
-    <Button
-        android:id="@+id/razerPort"
+    <LinearLayout
+        android:orientation="vertical"
+        android:id="@+id/scanPairingQr"
+        android:layout_marginTop="15dp"
+        android:layout_centerHorizontal="true"
+        android:layout_below="@id/getPcButton"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
         android:background="@drawable/ic_game_menu_btn_selector"
         android:layout_width="wrap_content"
-        android:layout_height="35dp"
-        android:layout_marginTop="15dp"
-        android:paddingLeft="10dp"
-        android:paddingRight="10dp"
-        android:textSize="13sp"
-        android:layout_below="@+id/addPcButton"
-        android:layout_alignParentLeft="true"
-        android:preferKeepClear="true"
-        android:text="追加Razer雷游端口号"/>
+        android:layout_height="wrap_content">
+
+        <ImageView
+            android:layout_gravity="center"
+            android:minHeight="48dp"
+            android:src="@drawable/ic_scan_qr"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            />
+
+        <TextView
+            android:layout_gravity="center"
+            android:textSize="10sp"
+            android:layout_marginTop="4dp"
+            android:text="@string/qr_pair_scan"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"/>
+
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/scanPairingQr"
+        android:layout_marginTop="6dp"
+        android:id="@+id/qrPairingHelp"
+        android:text="@string/qr_pair_help"
+        android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/getStarCoreButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/qrPairingHelp"
+        android:layout_marginTop="8dp"
+        android:minHeight="35dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:background="@drawable/ic_game_menu_btn_selector"
+        android:text="@string/qr_pair_get_starcore"
+        android:textAllCaps="false"
+        android:textSize="12sp" />
 
     <TextView
         android:layout_marginTop="15dp"
         android:textSize="12sp"
-        android:layout_below="@+id/razerPort"
+        android:layout_below="@id/getStarCoreButton"
         android:text="@string/axi_add_computer_tips"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"/>
-
 
 	
 </RelativeLayout>

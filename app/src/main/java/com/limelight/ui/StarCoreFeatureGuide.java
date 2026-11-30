@@ -21,12 +21,16 @@ public final class StarCoreFeatureGuide {
 
         AppDialog.showMessage(activity, activity.getString(R.string.starcore_feature_guide_title),
                 activity.getString(R.string.starcore_feature_guide_message, activity.getString(featureName)),
-                activity.getString(R.string.starcore_feature_guide_open), () -> {
-                    try {
-                        activity.startActivity(new Intent(Intent.ACTION_VIEW, STARCORE_PAGE));
-                    } catch (ActivityNotFoundException | SecurityException error) {
-                        Toast.makeText(activity, R.string.starcore_feature_guide_no_browser, Toast.LENGTH_SHORT).show();
-                    }
-                }, activity.getString(R.string.dialog_action_close), null, false);
+                activity.getString(R.string.starcore_feature_guide_open), () -> openProductPage(activity),
+                activity.getString(R.string.dialog_action_close), null, false);
+    }
+
+    /** Opens the StarCore product page in the browser. */
+    public static void openProductPage(Activity activity) {
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, STARCORE_PAGE));
+        } catch (ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(activity, R.string.starcore_feature_guide_no_browser, Toast.LENGTH_SHORT).show();
+        }
     }
 }

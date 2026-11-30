@@ -426,6 +426,23 @@ public class NvHTTP {
         return details;
     }
     
+    /** Confirm QR enrollment using the pinned GameStream certificate and the client's TLS key. */
+    ComputerDetails getVerifiedPairedComputer() throws IOException, XmlPullParserException {
+        HttpUrl url = getCompleteUrl(getHttpsUrl(true), "serverinfo", null);
+        try (Response response = getPairedExtensionClient().newCall(new Request.Builder().url(url).build()).execute()) {
+            ResponseBody body = response.body();
+            if (!response.isSuccessful() || body == null) {
+                throw new IOException("StarCore pairing verification failed");
+            }
+            ComputerDetails details = getComputerDetails(new String(readFileTransferPayload(body, 64 * 1024),
+                    StandardCharsets.UTF_8));
+            if (details.uuid == null || details.uuid.isEmpty() || details.pairState != PairState.PAIRED) {
+                throw new IOException("StarCore has not confirmed pairing");
+            }
+            return details;
+        }
+    }
+
     public ComputerDetails getComputerDetails(boolean likelyOnline) throws IOException, XmlPullParserException {
         return getComputerDetails(getServerInfo(likelyOnline));
     }

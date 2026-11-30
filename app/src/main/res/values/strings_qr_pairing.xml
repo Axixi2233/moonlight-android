@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qr_pair_scan">Scan to Pair</string>
+    <string name="qr_pair_get_starcore">Get StarCore</string>
+    <string name="qr_pair_help">Generate a QR code on the StarCore PIN pairing page. Keep both devices on the same local network.</string>
+    <string name="qr_pair_working">Pairing with StarCore…</string>
+    <string name="qr_pair_camera_unavailable">Camera unavailable. You can add the host by address and pair with a PIN.</string>
+    <string name="qr_pair_invalid">This is not a valid StarCore pairing QR code.</string>
+    <string name="qr_pair_certificate">The host certificate did not match the QR code. Generate a new code on the intended host.</string>
+    <string name="qr_pair_expired">This QR code has expired or was already used. Generate a new code in StarCore.</string>
+    <string name="qr_pair_local_only">Check that both devices are on the same local network and that StarCore allows Web UI access over LAN.</string>
+    <string name="qr_pair_connection_failed">Could not pair with StarCore. Check the connection and try a new QR code.</string>
+    <string name="qr_pair_save_failed">StarCore paired this device, but the host could not be saved. Generate a new code to try again.</string>
+    <string name="qr_pair_success">Host added and paired</string>
+</resources>

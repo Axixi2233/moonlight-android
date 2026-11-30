@@ -22,21 +22,23 @@ import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.ReaderException;
 import com.google.zxing.common.HybridBinarizer;
 import com.limelight.R;
+import com.limelight.nvstream.http.QrPairing;
 import com.limelight.ui.AppDialog;
 
 import java.io.IOException;
 import java.util.Collections;
 
-/** QR scanner hosted by the remote-play dialog. Camera access ends when the scanner closes. */
+/** In-app QR scanner for Remote Play invitations and StarCore LAN pairing. */
 @SuppressWarnings("deprecation")
 public final class RemotePlayScanner extends DialogFragment implements SurfaceHolder.Callback {
     private Camera camera;
     private SurfaceHolder surface;
-    interface Result {
+    public interface Result {
         void accept(String invitation);
     }
 
     private Result result;
+    private boolean pairing;
     private boolean permissionRequested;
     private View cancel;
 
@@ -44,9 +46,18 @@ public final class RemotePlayScanner extends DialogFragment implements SurfaceHo
         this.result = result;
     }
 
+    public void setPairingResult(Result result) {
+        pairing = true;
+        setResult(result);
+    }
+
     @Override
     public Dialog onCreateDialog(Bundle state) {
         View content = getActivity().getLayoutInflater().inflate(R.layout.dialog_remote_play_scan, null);
+        if (pairing) {
+            android.widget.TextView title = content.findViewById(R.id.remotePlayScanTitle);
+            title.setText(R.string.qr_pair_scan);
+        }
         SurfaceView preview = content.findViewById(R.id.remotePlayScanPreview);
         preview.getLayoutParams().height = Math.min(UiHelper.dpToPx(getActivity(), 300),
                 getResources().getDisplayMetrics().heightPixels / 2);
@@ -182,7 +193,7 @@ public final class RemotePlayScanner extends DialogFragment implements SurfaceHo
                     if (camera != source) {
                         return;
                     }
-                    if (decoded != null && decoded.startsWith("mpr1:") && result != null) {
+                    if (decoded != null && decoded.startsWith(pairing ? QrPairing.PREFIX : "mpr1:") && result != null) {
                         closeCamera();
                         dismissAllowingStateLoss();
                         result.accept(decoded);
@@ -190,14 +201,14 @@ public final class RemotePlayScanner extends DialogFragment implements SurfaceHo
                         readFrame(active, reader, size);
                     }
                 });
-            }, "Remote Play QR").start();
+            }, "Host QR scanner").start();
         });
     }
 
     private void unavailable() {
         closeCamera();
         if (getActivity() != null) {
-            Toast.makeText(getActivity(), R.string.remote_play_scan_unavailable, Toast.LENGTH_LONG).show();
+            Toast.makeText(getActivity(), pairing ? R.string.qr_pair_camera_unavailable : R.string.remote_play_scan_unavailable, Toast.LENGTH_LONG).show();
         }
         dismissAllowingStateLoss();
     }

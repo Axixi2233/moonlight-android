@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qr_pair_scan">扫码配对</string>
+    <string name="qr_pair_get_starcore">获取 StarCore</string>
+    <string name="qr_pair_help">在 StarCore 星核的「PIN 配对」页面生成二维码，并让手机和电脑连接同一局域网。</string>
+    <string name="qr_pair_working">正在与 StarCore 星核配对…</string>
+    <string name="qr_pair_camera_unavailable">无法使用相机，可输入主机地址并通过 PIN 配对。</string>
+    <string name="qr_pair_invalid">这不是有效的星核配对二维码。</string>
+    <string name="qr_pair_certificate">主机证书与二维码不符，请在要连接的电脑上重新生成二维码。</string>
+    <string name="qr_pair_expired">二维码已过期或已使用，请在星核后台重新生成。</string>
+    <string name="qr_pair_local_only">请确认两台设备在同一局域网，且星核后台允许从局域网访问。</string>
+    <string name="qr_pair_connection_failed">无法与星核配对，请检查网络并重新生成二维码。</string>
+    <string name="qr_pair_save_failed">星核已授权此设备，但手机未能保存主机。请生成新二维码后重试。</string>
+    <string name="qr_pair_success">已添加主机并完成配对</string>
+</resources>

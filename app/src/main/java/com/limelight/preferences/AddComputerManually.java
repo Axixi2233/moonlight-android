@@ -10,13 +10,20 @@ import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.limelight.BaseActivity;
+import com.limelight.LimeLog;
 import com.limelight.SrvResolver;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvHTTP;
+import com.limelight.nvstream.http.QrPairing;
+import com.limelight.binding.PlatformBinding;
+import com.limelight.ui.AppDialog;
+import com.limelight.ui.StarCoreFeatureGuide;
+import com.limelight.utils.RemotePlayScanner;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
@@ -29,6 +36,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -46,15 +54,19 @@ public class AddComputerManually extends Activity {
     private ComputerManagerService.ComputerManagerBinder managerBinder;
     private final LinkedBlockingQueue<String> computersToAdd = new LinkedBlockingQueue<>();
     private Thread addThread;
+    private Thread qrThread;
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, final IBinder binder) {
             managerBinder = ((ComputerManagerService.ComputerManagerBinder)binder);
             startAddThread();
+            findViewById(R.id.scanPairingQr).setEnabled(true);
         }
 
         public void onServiceDisconnected(ComponentName className) {
             joinAddThread();
             managerBinder = null;
+            findViewById(R.id.scanPairingQr).setEnabled(false);
+            if (qrThread != null) qrThread.interrupt();
         }
     };
 
@@ -260,6 +272,7 @@ public class AddComputerManually extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (qrThread != null) qrThread.interrupt();
 
         if (managerBinder != null) {
             joinAddThread();
@@ -307,12 +320,17 @@ public class AddComputerManually extends Activity {
             }
         });
 
-        findViewById(R.id.razerPort).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                hostText.setText(hostText.getText().toString()+":51337");
-            }
-        });
+        View scan = findViewById(R.id.scanPairingQr);
+        scan.setEnabled(false);
+        scan.setOnClickListener(v -> startQrScanner());
+        findViewById(R.id.getStarCoreButton).setOnClickListener(v -> StarCoreFeatureGuide.openProductPage(this));
+
+//        findViewById(R.id.razerPort).setOnClickListener(new View.OnClickListener() {
+//            @Override
+//            public void onClick(View v) {
+//                hostText.setText(hostText.getText().toString()+":51337");
+//            }
+//        });
 
         ExecutorService executor = Executors.newSingleThreadExecutor();
         Handler handler = new Handler(Looper.getMainLooper());
@@ -355,8 +373,89 @@ public class AddComputerManually extends Activity {
                     ComputerManagerService.class), serviceConnection, Service.BIND_AUTO_CREATE);
     }
 
+    private void startQrScanner() {
+        if (managerBinder == null || qrThread != null ||
+                getFragmentManager().findFragmentByTag("host-pairing-qr") != null) {
+            return;
+        }
+        InputMethodManager ime = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (ime != null) {
+            ime.hideSoftInputFromWindow(hostText.getWindowToken(), 0);
+        }
+        RemotePlayScanner scanner = new RemotePlayScanner();
+        scanner.setPairingResult(this::pairFromQr);
+        scanner.show(getFragmentManager(), "host-pairing-qr");
+    }
+
+    private void pairFromQr(String code) {
+        ComputerManagerService.ComputerManagerBinder binder = managerBinder;
+        if (binder == null || qrThread != null || isFinishing()) {
+            return;
+        }
+        AtomicBoolean canceled = new AtomicBoolean();
+        android.app.AlertDialog progress = AppDialog.showProgress(this, getString(R.string.qr_pair_scan),
+                getString(R.string.qr_pair_working), () -> {
+                    canceled.set(true);
+                    if (qrThread != null) qrThread.interrupt();
+                });
+        qrThread = new Thread(() -> {
+            int failure = 0;
+            try {
+                String name = (Build.MANUFACTURER + " " + Build.MODEL).replaceAll("\\p{Cntrl}", "").trim();
+                if (name.isEmpty()) name = "Moonlight Android";
+                if (name.length() > 40) name = name.substring(0, 40);
+                ComputerDetails verified = QrPairing.parse(code).pair(
+                        PlatformBinding.getCryptoProvider(this), binder.getUniqueId(), name);
+                if (Thread.currentThread().isInterrupted()) {
+                    failure = R.string.qr_pair_connection_failed;
+                } else if (!binder.saveQrPairedComputer(verified)) {
+                    LimeLog.warning("StarCore QR pairing: could not save host");
+                    failure = R.string.qr_pair_save_failed;
+                } else {
+                    LimeLog.info("StarCore QR pairing: host saved");
+                }
+            } catch (QrPairing.Rejected error) {
+                LimeLog.warning("StarCore QR pairing rejected: " + error.reason);
+                switch (error.reason) {
+                    case INVALID_CODE:
+                        failure = R.string.qr_pair_invalid;
+                        break;
+                    case CERTIFICATE:
+                        failure = R.string.qr_pair_certificate;
+                        break;
+                    case INVITE_REJECTED:
+                        failure = R.string.qr_pair_expired;
+                        break;
+                    case LOCAL_ONLY:
+                        failure = R.string.qr_pair_local_only;
+                        break;
+                    default:
+                        failure = R.string.qr_pair_connection_failed;
+                }
+            } catch (java.io.IOException | org.xmlpull.v1.XmlPullParserException error) {
+                LimeLog.warning("StarCore QR pairing failed: " + error.getClass().getSimpleName());
+                failure = R.string.qr_pair_connection_failed;
+            }
+            int message = failure;
+            runOnUiThread(() -> {
+                qrThread = null;
+                if (progress != null) progress.dismiss();
+                if (canceled.get() || isFinishing() || isDestroyed()) return;
+                if (message == 0) {
+                    Toast.makeText(this, R.string.qr_pair_success, Toast.LENGTH_SHORT).show();
+                    finish();
+                } else {
+                    AppDialog.showMessage(this, getString(R.string.qr_pair_scan), getString(message),
+                            getString(R.string.dialog_action_close), null);
+                }
+            });
+        }, "StarCore QR pairing");
+        qrThread.start();
+    }
+
     // Returns true if the event should be eaten
     private boolean handleDoneEvent() {
+        if (qrThread != null) return true;
         String hostAddress = hostText.getText().toString().trim();
 
         if (hostAddress.length() == 0) {

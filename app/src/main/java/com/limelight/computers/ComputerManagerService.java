@@ -360,6 +360,11 @@ public class ComputerManagerService extends Service {
             return ComputerManagerService.this.addComputerBlocking(fakeDetails);
         }
 
+        /** Save a host confirmed over its pinned GameStream connection after QR pairing. */
+        public boolean saveQrPairedComputer(ComputerDetails verified) {
+            return ComputerManagerService.this.saveQrPairedComputer(verified);
+        }
+
         public void removeComputer(ComputerDetails computer) {
             ComputerManagerService.this.removeComputer(computer);
         }
@@ -582,6 +587,45 @@ public class ComputerManagerService extends Service {
                 existing.thread = createPollingThread(existing);
                 existing.thread.start();
             }
+        }
+    }
+
+    private boolean saveQrPairedComputer(ComputerDetails verified) {
+        if (verified.serverCert == null || verified.uuid == null ||
+                verified.pairState != PairingManager.PairState.PAIRED || !getLocalDatabaseReference()) {
+            return false;
+        }
+        try {
+            PollingTuple current = null;
+            synchronized (pollingTuples) {
+                for (PollingTuple tuple : pollingTuples) {
+                    if (verified.uuid.equals(tuple.computer.uuid)) {
+                        current = tuple;
+                        break;
+                    }
+                }
+            }
+            Object networkLock = current == null ? new Object() : current.networkLock;
+            synchronized (networkLock) {
+                ComputerDetails saved = dbManager.getComputerByUUID(verified.uuid);
+                if (saved != null) {
+                    saved.update(verified);
+                } else {
+                    saved = verified;
+                }
+                if (!dbManager.updateComputer(saved)) {
+                    return false;
+                }
+                if (current != null) {
+                    current.computer.serverCert = verified.serverCert;
+                    current.computer.pairState = verified.pairState;
+                }
+                // Passing the saved object keeps the user's preferred route across re-pairing.
+                addTuple(saved);
+                return true;
+            }
+        } finally {
+            releaseLocalDatabaseReference();
         }
     }
 
