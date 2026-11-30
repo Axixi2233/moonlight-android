@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.view.MotionEvent;
+import android.view.View;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,10 +19,8 @@ public class keyAnalogStickFree extends keyBoardVirtualControllerElement {
     private float radius_analog_stick = 0;
     private float radius_dead_zone = 0;
 
-    private float relative_x = 0;
-    private float relative_y = 0;
-    private double movement_radius = 0;
-    private double movement_angle = 0;
+    private final FreeStickPosition position = new FreeStickPosition();
+    private boolean maximumDeflection;
 
     private float position_stick_x = 0;
     private float position_stick_y = 0;
@@ -30,10 +29,9 @@ public class keyAnalogStickFree extends keyBoardVirtualControllerElement {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private STICK_STATE stick_state = STICK_STATE.NO_MOVEMENT;
-    private CLICK_STATE click_state = CLICK_STATE.SINGLE;
 
     private List<AnalogStickListener> listeners = new ArrayList<>();
-    private long timeLastClick = 0;
+    private long timeLastClick = -1;
 
     private int touchID = -1;
     private float touchStartX;
@@ -43,7 +41,6 @@ public class keyAnalogStickFree extends keyBoardVirtualControllerElement {
     protected String[] textTipValues = {"▲", "◀", "▼", "▶"};
 
     private enum STICK_STATE { NO_MOVEMENT, MOVED_IN_DEAD_ZONE, MOVED_ACTIVE }
-    private enum CLICK_STATE { SINGLE, DOUBLE }
 
     public interface AnalogStickListener {
         void onMovement(float x, float y);
@@ -59,7 +56,6 @@ public class keyAnalogStickFree extends keyBoardVirtualControllerElement {
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        float baseSize = getCorrectWidth() / 2f;
         // 严格遵循原版比例计算
         radius_complete = (getCorrectWidth() / 2f) * 0.6f - (2 * getDefaultStrokeWidth());
         radius_dead_zone = (getCorrectWidth() / 2f) * 0.3f;
@@ -67,16 +63,8 @@ public class keyAnalogStickFree extends keyBoardVirtualControllerElement {
         super.onSizeChanged(w, h, oldw, oldh);
     }
 
-    // --- 核心手感算法：沿用原版角度计算 ---
-    private static double getAngle(float way_x, float way_y) {
-        if (way_x == 0) return way_y < 0 ? Math.PI : 0;
-        if (way_y == 0) return way_x > 0 ? Math.PI * 1.5 : Math.PI * 0.5;
-
-        if (way_x > 0) {
-            return way_y < 0 ? 1.5 * Math.PI + Math.atan(-way_y / way_x) : Math.PI + Math.atan(way_x / way_y);
-        } else {
-            return way_y > 0 ? 0.5 * Math.PI + Math.atan(way_y / -way_x) : Math.atan(-way_x / -way_y);
-        }
+    protected void setMaximumDeflection(boolean maximumDeflection) {
+        this.maximumDeflection = maximumDeflection;
     }
 
     //未触摸状态是否绘制
@@ -165,50 +153,66 @@ public class keyAnalogStickFree extends keyBoardVirtualControllerElement {
     }
 
     @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (virtualController.getControllerMode() == KeyBoardController.ControllerMode.Active) {
+            // This stick tracks pointer IDs itself. The base class's index-zero filter can
+            // otherwise swallow the owning finger's POINTER_UP after pointer reordering.
+            return onElementTouchEvent(event);
+        }
+        releaseTouch();
+        return super.onTouchEvent(event);
+    }
+
+    @Override
     public boolean onElementTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         int actionIndex = event.getActionIndex();
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-            case MotionEvent.ACTION_POINTER_DOWN:
-                if (!bIsFingerOnScreen) {
-                    touchID = event.getPointerId(actionIndex);
-                    touchStartX = event.getX(actionIndex);
-                    touchStartY = event.getY(actionIndex);
-                    bIsFingerOnScreen = true;
-                    setPressed(true);
+                releaseTouch();
+                touchID = event.getPointerId(actionIndex);
+                touchStartX = event.getX(actionIndex);
+                touchStartY = event.getY(actionIndex);
+                position_stick_x = touchStartX;
+                position_stick_y = touchStartY;
+                bIsFingerOnScreen = true;
+                setPressed(true);
 
-                    // 原版点击逻辑
-                    stick_state = STICK_STATE.MOVED_IN_DEAD_ZONE;
-                    if (System.currentTimeMillis() - timeLastClick <= timeoutDoubleClick) {
-                        notifyOnDoubleClick();
-                    } else {
-                        notifyOnClick();
-                    }
-                    timeLastClick = System.currentTimeMillis();
+                stick_state = STICK_STATE.MOVED_IN_DEAD_ZONE;
+                if (timeLastClick >= 0 && event.getEventTime() - timeLastClick <= timeoutDoubleClick) {
+                    notifyOnDoubleClick();
+                } else {
+                    notifyOnClick();
                 }
+                timeLastClick = event.getEventTime();
                 break;
 
             case MotionEvent.ACTION_MOVE:
-                for (int i = 0; i < event.getPointerCount(); i++) {
-                    if (event.getPointerId(i) == touchID) {
-                        updatePositionInternal(event.getX(i), event.getY(i), event.getEventTime());
+                if (bIsFingerOnScreen) {
+                    int pointerIndex = event.findPointerIndex(touchID);
+                    if (pointerIndex >= 0) {
+                        updatePositionInternal(event.getX(pointerIndex), event.getY(pointerIndex), event.getEventTime());
+                    } else {
+                        releaseTouch();
                     }
+                }
+                break;
+
+            case MotionEvent.ACTION_POINTER_UP:
+                if (event.getPointerId(actionIndex) == touchID) {
+                    releaseTouch();
                 }
                 break;
 
             case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_POINTER_UP:
+                releaseTouch();
+                break;
+
             case MotionEvent.ACTION_CANCEL:
-                if (event.getPointerId(actionIndex) == touchID) {
-                    bIsFingerOnScreen = false;
-                    setPressed(false);
-                    stick_state = STICK_STATE.NO_MOVEMENT;
-                    notifyOnRevoke();
-                    notifyOnMovement(0, 0);
-                    touchID = -1;
-                }
+                // Cancellation applies to the whole gesture, regardless of actionIndex.
+                releaseTouch();
+                timeLastClick = -1;
                 break;
         }
         invalidate();
@@ -216,36 +220,65 @@ public class keyAnalogStickFree extends keyBoardVirtualControllerElement {
     }
 
     private void updatePositionInternal(float tx, float ty, long eventTime) {
-        // 1. 计算相对位移 (遵循原版)
-        relative_x = -(touchStartX - tx);
-        relative_y = -(touchStartY - ty);
-
-        // 2. 计算极坐标 (遵循原版)
-        movement_radius = Math.sqrt(relative_x * relative_x + relative_y * relative_y);
-        movement_angle = getAngle(relative_x, relative_y);
-
-        // 3. 边界锁定
         float complete = radius_complete - radius_analog_stick;
-        if (movement_radius > complete) {
-            movement_radius = complete;
+        float dx = tx - touchStartX;
+        float dy = ty - touchStartY;
+        position.update(dx, dy, complete, maximumDeflection);
+        position_stick_x = touchStartX + position.offsetX;
+        position_stick_y = touchStartY + position.offsetY;
+
+        if (maximumDeflection) {
+            stick_state = position.x != 0 || position.y != 0 ?
+                    STICK_STATE.MOVED_ACTIVE : STICK_STATE.MOVED_IN_DEAD_ZONE;
+            notifyOnMovement(position.x, position.y);
+            return;
         }
 
-        // 4. 计算摇杆球视觉坐标 (Sin/Cos 映射确保手感丝滑)
-        float correlated_y = (float) (Math.sin(Math.PI / 2 - movement_angle) * (movement_radius));
-        float correlated_x = (float) (Math.cos(Math.PI / 2 - movement_angle) * (movement_radius));
-
-        position_stick_x = touchStartX - correlated_x;
-        position_stick_y = touchStartY - correlated_y;
-
-        // 5. 状态机切换
         stick_state = (stick_state == STICK_STATE.MOVED_ACTIVE ||
                 eventTime - timeLastClick > timeoutDeadzone ||
-                movement_radius > radius_dead_zone) ?
+                Math.hypot(dx, dy) > radius_dead_zone) ?
                 STICK_STATE.MOVED_ACTIVE : STICK_STATE.MOVED_IN_DEAD_ZONE;
 
-        // 6. 归一化回调 (关键：保持 Limelight 协议一致性)
         if (stick_state == STICK_STATE.MOVED_ACTIVE) {
-            notifyOnMovement(-correlated_x / complete, correlated_y / complete);
+            notifyOnMovement(position.x, position.y);
+        }
+    }
+
+    private void releaseTouch() {
+        if (!bIsFingerOnScreen) {
+            return;
+        }
+        bIsFingerOnScreen = false;
+        touchID = -1;
+        setPressed(false);
+        stick_state = STICK_STATE.NO_MOVEMENT;
+        position_stick_x = touchStartX;
+        position_stick_y = touchStartY;
+        // Clear axes before releasing L3/R3 so no release packet repeats the old direction.
+        notifyOnMovement(0, 0);
+        notifyOnRevoke();
+        invalidate();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE) {
+            releaseTouch();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        releaseTouch();
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus) {
+            releaseTouch();
         }
     }
 
