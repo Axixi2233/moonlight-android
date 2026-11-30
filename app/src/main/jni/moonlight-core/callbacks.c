@@ -3,7 +3,32 @@
 #include <pthread.h>
 #include <string.h>
 
-#include <Limelight.h>
+#include <Limelight-internal.h>
+
+/**
+ * @brief Return the selected streaming peer's numeric address on the connection-start callback.
+ */
+JNIEXPORT jbyteArray JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_getStreamPeerAddress(JNIEnv* env, jclass clazz) {
+    const void* source;
+    jsize size;
+    if (RemoteAddr.ss_family == AF_INET) {
+        source = &((const struct sockaddr_in*) &RemoteAddr)->sin_addr;
+        size = 4;
+    }
+    else if (RemoteAddr.ss_family == AF_INET6) {
+        source = &((const struct sockaddr_in6*) &RemoteAddr)->sin6_addr;
+        size = 16;
+    }
+    else {
+        return NULL;
+    }
+    jbyteArray result = (*env)->NewByteArray(env, size);
+    if (result) {
+        (*env)->SetByteArrayRegion(env, result, 0, size, source);
+    }
+    return result;
+}
 
 #include <opus_multistream.h>
 #include <android/log.h>

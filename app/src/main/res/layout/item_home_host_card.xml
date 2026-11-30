@@ -122,6 +122,27 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/homeHostRemotePlay"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:maxLines="1"
+            android:text="@string/remote_play_title"
+            android:visibility="gone"
+            android:background="@drawable/bg_home_remote_play_action"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:paddingStart="@dimen/home_host_action_padding_horizontal"
+            android:paddingTop="@dimen/home_host_action_padding_vertical"
+            android:paddingEnd="@dimen/home_host_action_padding_horizontal"
+            android:paddingBottom="@dimen/home_host_action_padding_vertical"
+            android:textColor="@color/home_primary_text"
+            android:textSize="@dimen/home_host_action_text_size"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/homeHostPrimaryAction"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

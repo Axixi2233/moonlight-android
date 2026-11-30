@@ -35,6 +35,7 @@ public final class HomeHostCarouselView extends RecyclerView
         void onSelectionChanged(String selectionKey, int position, int hostCount,
                                 PcView.ComputerObject computer, boolean addCard,
                                 boolean userInitiated);
+        void onRemotePlayShortcut(PcView.ComputerObject computer);
         void onHostActivated(PcView.ComputerObject computer, View sourceView);
         void onHostActions(PcView.ComputerObject computer, View sourceView, int position);
         void onAddHost();
@@ -343,10 +344,41 @@ public final class HomeHostCarouselView extends RecyclerView
     }
 
     @Override
+    public void onRemotePlayShortcut(int position, View sourceView) {
+        PcView.ComputerObject computer = hostAdapter.getComputerAt(position);
+        if (computer != null && listener != null) {
+            setSelectionInternal(position, true, false, true);
+            listener.onRemotePlayShortcut(computer);
+        }
+    }
+
+    @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int keyCode = event.getKeyCode();
         boolean keyDown = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean firstDown = keyDown && event.getRepeatCount() == 0;
+
+        View focused = findFocus();
+        View row = focused == null ? null : findContainingItemView(focused);
+        View remoteButton = row == null ? null : row.findViewById(R.id.homeHostRemotePlay);
+        boolean remoteFocused = remoteButton != null && remoteButton == focused;
+        if (remoteFocused && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                remoteButton.performClick();
+            }
+            return true;
+        }
+        int toRemote = listMode ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_DOWN;
+        int toHost = listMode ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_UP;
+        if (firstDown && remoteButton != null && remoteButton.getVisibility() == View.VISIBLE) {
+            if (focused == row && keyCode == toRemote && remoteButton.requestFocus()) {
+                return true;
+            }
+            if (remoteFocused && keyCode == toHost && row.requestFocus()) {
+                return true;
+            }
+        }
 
         int previousKey = listMode ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_LEFT;
         int nextKey = listMode ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_RIGHT;

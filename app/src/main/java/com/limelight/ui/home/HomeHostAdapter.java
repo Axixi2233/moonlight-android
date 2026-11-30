@@ -18,6 +18,7 @@ import com.limelight.PcView;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.PairingManager;
+import com.limelight.utils.RemotePlaySetup;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -65,6 +66,7 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
         void onCardFocusLost(int position, View sourceView);
         void onCardLongPressed(int position, View sourceView);
         void onMoreActions(int position, View sourceView);
+        void onRemotePlayShortcut(int position, View sourceView);
     }
 
     private final List<PcView.ComputerObject> computers = new ArrayList<>();
@@ -263,6 +265,12 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
                 }
             }
         });
+        holder.remotePlay.setOnClickListener(view -> {
+            int adapterPosition = holder.getAdapterPosition();
+            if (adapterPosition != RecyclerView.NO_POSITION && !isAddPosition(adapterPosition)) {
+                interactionListener.onRemotePlayShortcut(adapterPosition, holder.itemView);
+            }
+        });
         holder.moreButton.setOnClickListener(view -> {
             int adapterPosition = holder.getAdapterPosition();
             if (adapterPosition != RecyclerView.NO_POSITION && !isAddPosition(adapterPosition)) {
@@ -273,6 +281,7 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
 
     private void bindAddCard(HostViewHolder holder) {
         holder.badge.setText(R.string.home_add_host);
+        holder.remotePlay.setVisibility(View.GONE);
         holder.moreButton.setVisibility(View.GONE);
         holder.icon.setImageResource(R.drawable.icon_app_add_circle);
         holder.title.setText(R.string.home_add_host_title);
@@ -297,6 +306,10 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
         holder.badge.setText(details.nvidiaServer
                 ? R.string.home_host_source_gamestream
                 : R.string.home_host_source_sunshine);
+        boolean bound = RemotePlaySetup.hasBinding(holder.itemView.getContext(), details);
+        holder.remotePlay.setVisibility(bound ? View.VISIBLE : View.GONE);
+        holder.remotePlay.setContentDescription(holder.itemView.getContext().getString(
+                R.string.remote_play_shortcut_accessibility, details.name));
         holder.moreButton.setVisibility(listMode ? View.GONE : View.VISIBLE);
         holder.moreButton.setContentDescription(holder.itemView.getContext().getString(
                 R.string.home_host_more, details.name));
@@ -534,7 +547,7 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
         return layers;
     }
 
-    private static Drawable createActionBackground(View view, int accent, int secondaryAccent) {
+    private static GradientDrawable createActionBackground(View view, int accent, int secondaryAccent) {
         GradientDrawable drawable = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[] {accent, secondaryAccent});
@@ -683,6 +696,7 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
         final View statusDot;
         final TextView status;
         final TextView primaryAction;
+        final TextView remotePlay;
 
         HostViewHolder(View itemView) {
             super(itemView);
@@ -696,6 +710,7 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
             statusDot = itemView.findViewById(R.id.homeHostStatusDot);
             status = itemView.findViewById(R.id.homeHostStatus);
             primaryAction = itemView.findViewById(R.id.homeHostPrimaryAction);
+            remotePlay = itemView.findViewById(R.id.homeHostRemotePlay);
         }
     }
 }

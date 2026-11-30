@@ -857,7 +857,12 @@ public class NvHTTP {
     }
     
     public boolean quitApp() throws IOException, XmlPullParserException {
-        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), "cancel");
+        return quitApp(false);
+    }
+
+    public boolean quitApp(boolean boundedRead) throws IOException, XmlPullParserException {
+        OkHttpClient client = boundedRead ? httpClientLongConnectTimeout : httpClientLongConnectNoReadTimeout;
+        String xmlStr = openHttpConnectionToString(client, getHttpsUrl(true), "cancel");
         if (getXmlString(xmlStr, "cancel", true).equals("0")) {
             return false;
         }

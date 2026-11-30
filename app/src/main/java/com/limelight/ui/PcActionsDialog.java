@@ -16,6 +16,7 @@ public final class PcActionsDialog extends BaseGameMenuDialog {
         void onResumeStream(ComputerDetails computer);
         void onQuitStream(ComputerDetails computer);
         void onOpenAppList(ComputerDetails computer);
+        void onRemotePlay(ComputerDetails computer);
         void onPairComputer(ComputerDetails computer);
         void onWakeComputer(ComputerDetails computer);
         void onShowGameStreamEol();
@@ -27,6 +28,11 @@ public final class PcActionsDialog extends BaseGameMenuDialog {
 
     private ComputerDetails computer;
     private Listener listener;
+    private boolean remotePlayAvailable;
+
+    public void setRemotePlayAvailable(boolean available) {
+        remotePlayAvailable = available;
+    }
 
     public void setComputer(ComputerDetails computer) {
         this.computer = computer;
@@ -54,6 +60,7 @@ public final class PcActionsDialog extends BaseGameMenuDialog {
         Button resumeButton = view.findViewById(R.id.btn_pc_actions_resume);
         Button quitButton = view.findViewById(R.id.btn_pc_actions_quit);
         Button appListButton = view.findViewById(R.id.btn_pc_actions_app_list);
+        Button remotePlayButton = view.findViewById(R.id.btn_pc_actions_remote_play);
         Button pairButton = view.findViewById(R.id.btn_pc_actions_pair);
         Button wakeButton = view.findViewById(R.id.btn_pc_actions_wake);
         Button gameStreamEolButton = view.findViewById(R.id.btn_pc_actions_gamestream_eol);
@@ -92,6 +99,13 @@ public final class PcActionsDialog extends BaseGameMenuDialog {
         appListButton.setEnabled(canOpenApps);
         appListButton.setFocusable(canOpenApps);
         appListButton.setAlpha(canOpenApps ? 1f : 0.45f);
+        remotePlayButton.setVisibility(remotePlayAvailable ? View.VISIBLE : View.GONE);
+        remotePlayButton.setOnClickListener(v -> {
+            dismiss();
+            if (listener != null) {
+                listener.onRemotePlay(computer);
+            }
+        });
 
         backButton.setOnClickListener(v -> dismiss());
         resumeButton.setOnClickListener(v -> {

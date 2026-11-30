@@ -3,6 +3,7 @@ package com.limelight;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -10,9 +11,11 @@ import java.util.List;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.bitmap.GlideBitmapDrawable;
+import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.grid.AppGridAdapter;
+import com.limelight.nvstream.RemotePlayBridge;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
@@ -25,6 +28,7 @@ import com.limelight.ui.AppDialog;
 import com.limelight.ui.gamemenu.GameDisplayFragment;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.Dialog;
+import com.limelight.utils.RemotePlaySetup;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.UiHelper;
@@ -43,7 +47,9 @@ import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.view.View;
 import android.widget.AbsListView;
@@ -69,6 +75,19 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     private boolean inForeground;
     private boolean showHiddenApps;
     private HashSet<Integer> hiddenAppIds = new HashSet<>();
+
+    private int remotePort;
+    private RemotePlayBridge remoteBridge;
+    private ComputerDetails remoteEndpoint;
+    private TextView appListHint;
+    private final Handler remoteHandler = new Handler(Looper.getMainLooper());
+    private final Runnable remoteRefresh = this::refreshRemoteApps;
+    private boolean remotePolling;
+    private boolean waitingForRemoteStream;
+    private int remoteGeneration;
+
+    public static final String REMOTE_PLAY_PORT_EXTRA = "RemotePlayPort";
+    public static final String REMOTE_PLAY_BRIDGE_EXTRA = "RemotePlayListBridge";
 
     public final static String HIDDEN_APPS_PREF_FILENAME = "HiddenApps";
 
@@ -97,14 +116,17 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                         return;
                     }
 
-                    // Add a launcher shortcut for this PC (forced, since this is user interaction)
-                    shortcutHelper.createAppViewShortcut(computer, true, getIntent().getBooleanExtra(NEW_PAIR_EXTRA, false));
-                    shortcutHelper.reportComputerShortcutUsed(computer);
+                    if (isRemotePlay()) {
+                        remoteEndpoint = RemotePlaySetup.endpoint(computer, remotePort);
+                    } else {
+                        shortcutHelper.createAppViewShortcut(computer, true, getIntent().getBooleanExtra(NEW_PAIR_EXTRA, false));
+                        shortcutHelper.reportComputerShortcutUsed(computer);
+                    }
 
                     try {
                         appGridAdapter = new AppGridAdapter(AppView.this,
                                 PreferenceConfiguration.readPreferences(AppView.this),
-                                computer, localBinder.getUniqueId(),
+                                remoteEndpoint != null ? remoteEndpoint : computer, localBinder.getUniqueId(),
                                 showHiddenApps);
                     } catch (Exception e) {
                         e.printStackTrace();
@@ -123,16 +145,20 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                     // This must be done _before_ startComputerUpdates()
                     // so the initial serverinfo response can update the running
                     // icon.
-                    populateAppGridWithCache();
-
-                    // Start updates
-                    startComputerUpdates();
+                    if (!isRemotePlay()) {
+                        populateAppGridWithCache();
+                        startComputerUpdates();
+                    }
 
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             if (isFinishing() || isChangingConfigurations()) {
                                 return;
+                            }
+
+                            if (isRemotePlay()) {
+                                startComputerUpdates();
                             }
 
                             // Despite my best efforts to catch all conditions that could
@@ -183,6 +209,17 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     private void startComputerUpdates() {
         // Don't start polling if we're not bound or in the foreground
         if (managerBinder == null || !inForeground) {
+            return;
+        }
+
+        if (isRemotePlay()) {
+            if (waitingForRemoteStream) {
+                setRemoteHint(R.string.remote_play_ending_stream, false);
+            } else if (remoteBridge == null) {
+                connectRemoteList();
+            } else {
+                scheduleRemoteRefresh(0);
+            }
             return;
         }
 
@@ -265,16 +302,159 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     }
 
     private void stopComputerUpdates() {
+        remoteHandler.removeCallbacks(remoteRefresh);
         if (poller != null) {
             poller.stop();
         }
 
-        if (managerBinder != null) {
+        if (!isRemotePlay() && managerBinder != null) {
             managerBinder.stopPolling();
         }
 
         if (appGridAdapter != null) {
             appGridAdapter.cancelQueuedOperations();
+        }
+    }
+
+    private boolean isRemotePlay() {
+        return remotePort != 0;
+    }
+
+    private void connectRemoteList() {
+        if (!inForeground || waitingForRemoteStream || managerBinder == null || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (!RemotePlaySetup.available(computer)) {
+            showRemoteConnectionFailure();
+            return;
+        }
+        setRemoteHint(R.string.remote_play_preparing, false);
+        RemotePlaySetup.connect(this, computer, managerBinder);
+    }
+
+    private void setRemoteHint(int text, boolean retry) {
+        appListHint.setText(text);
+        appListHint.setOnClickListener(retry ? view -> connectRemoteList() : null);
+        appListHint.setClickable(retry);
+        appListHint.setFocusable(retry);
+    }
+
+    public void showRemoteConnectionFailure() {
+        if (isRemotePlay() && !isFinishing() && !isDestroyed()) {
+            setRemoteHint(R.string.remote_play_retry, true);
+        }
+    }
+
+    public boolean acceptRemoteBridge(int port, RemotePlayBridge bridge) {
+        if (!isRemotePlay()) {
+            return false;
+        }
+        if (!inForeground || isFinishing() || isDestroyed()) {
+            bridge.closeAsync();
+            return true;
+        }
+        closeRemoteBridge();
+        remotePort = port;
+        remoteEndpoint.activeAddress = new ComputerDetails.AddressTuple(RemotePlayBridge.HOST, port);
+        remoteEndpoint.httpsPort = port - 5;
+        remoteBridge = bridge;
+        setRemoteHint(R.string.remote_play_loading_apps, false);
+        scheduleRemoteRefresh(0);
+        return true;
+    }
+
+    private void closeRemoteBridge() {
+        remoteHandler.removeCallbacks(remoteRefresh);
+        remoteGeneration++;
+        remotePolling = false;
+        if (remoteBridge != null) {
+            remoteBridge.closeAsync();
+            remoteBridge = null;
+        }
+    }
+
+    private void scheduleRemoteRefresh(long delay) {
+        remoteHandler.removeCallbacks(remoteRefresh);
+        if (inForeground && remoteBridge != null && !isFinishing() && !isDestroyed()) {
+            remoteHandler.postDelayed(remoteRefresh, delay);
+        }
+    }
+
+    private void refreshRemoteApps() {
+        if (remotePolling || suspendGridUpdates || managerBinder == null || remoteBridge == null) {
+            return;
+        }
+        remotePolling = true;
+        int generation = remoteGeneration;
+        ComputerDetails endpoint = new ComputerDetails(remoteEndpoint);
+        String uniqueId = managerBinder.getUniqueId();
+        new Thread(() -> {
+            try {
+                NvHTTP http = new NvHTTP(endpoint.activeAddress, endpoint.httpsPort,
+                        uniqueId, endpoint.serverCert, PlatformBinding.getCryptoProvider(this));
+                List<NvApp> apps = http.getAppList();
+                ComputerDetails details = http.getComputerDetails(true);
+                runOnUiThread(() -> {
+                    if (generation != remoteGeneration) {
+                        return;
+                    }
+                    remotePolling = false;
+                    if (inForeground && !suspendGridUpdates) {
+                        updateUiWithAppList(apps);
+                        lastRunningAppId = details.runningGameId;
+                        updateUiWithServerinfo(details);
+                        setRemoteHint(apps.isEmpty() ? R.string.remote_play_no_apps : R.string.remote_play_title, false);
+                    }
+                    scheduleRemoteRefresh(5000);
+                });
+            } catch (IOException | XmlPullParserException failure) {
+                LimeLog.warning("Remote Play app refresh failed: " + failure.getClass().getSimpleName());
+                runOnUiThread(() -> {
+                    if (generation == remoteGeneration) {
+                        closeRemoteBridge();
+                        showRemoteConnectionFailure();
+                    }
+                });
+            }
+        }, "Remote app refresh").start();
+    }
+
+    private void startApplication(NvApp app) {
+        if (!isRemotePlay()) {
+            ServerHelper.doStart(this, app, computer, managerBinder);
+            return;
+        }
+        if (remoteBridge == null || managerBinder == null || suspendGridUpdates) {
+            return;
+        }
+        RemotePlayBridge bridge = remoteBridge;
+        remoteBridge = null;
+        closeRemoteBridge();
+        waitingForRemoteStream = true;
+        bridge.setCloseListener(remoteStreamCloseListener(this));
+        if (!RemotePlaySetup.start(this, app, remoteEndpoint, managerBinder, bridge)) {
+            waitingForRemoteStream = false;
+            showRemoteConnectionFailure();
+        }
+    }
+
+    private static Runnable remoteStreamCloseListener(AppView activity) {
+        WeakReference<AppView> owner = new WeakReference<>(activity);
+        return () -> {
+            AppView appView = owner.get();
+            if (appView != null) {
+                appView.runOnUiThread(appView::onRemoteStreamClosed);
+            }
+        };
+    }
+
+    private void onRemoteStreamClosed() {
+        if (!waitingForRemoteStream) {
+            return;
+        }
+        waitingForRemoteStream = false;
+        if (!isFinishing() && !isDestroyed()) {
+            startComputerUpdates();
         }
     }
 
@@ -305,6 +485,12 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
         showHiddenApps = getIntent().getBooleanExtra(SHOW_HIDDEN_APPS_EXTRA, false);
         uuidString = getIntent().getStringExtra(UUID_EXTRA);
+        remotePort = getIntent().getIntExtra(REMOTE_PLAY_PORT_EXTRA, 0);
+        appListHint = findViewById(R.id.appListHint);
+        if (isRemotePlay()) {
+            remoteBridge = RemotePlaySetup.take(getIntent().getStringExtra(REMOTE_PLAY_BRIDGE_EXTRA));
+            setRemoteHint(R.string.remote_play_loading_apps, false);
+        }
 
         SharedPreferences hiddenAppsPrefs = getSharedPreferences(HIDDEN_APPS_PREF_FILENAME, MODE_PRIVATE);
         for (String hiddenAppIdStr : hiddenAppsPrefs.getStringSet(uuidString, new HashSet<String>())) {
@@ -429,6 +615,8 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        RemotePlaySetup.cancel(this);
+        closeRemoteBridge();
 
         if (blockingLoadDialog != null) {
             blockingLoadDialog.dismiss();
@@ -460,6 +648,15 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         stopComputerUpdates();
     }
 
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (isRemotePlay()) {
+            RemotePlaySetup.cancel(this);
+            closeRemoteBridge();
+        }
+    }
+
     private void showApplicationActions(AbsListView listView, View sourceView, int position, AppObject selectedApp) {
         if (selectedApp == null || selectedApp.app == null) {
             return;
@@ -475,16 +672,22 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                 selectedApp.app,
                 lastRunningAppId,
                 selectedApp.isHidden,
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && shortcutBitmap != null);
+                !isRemotePlay() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && shortcutBitmap != null);
+        dialog.setRemotePlayAvailable(!isRemotePlay() && RemotePlaySetup.available(computer));
         dialog.setListener(new AppActionsDialog.Listener() {
             @Override
+            public void onRemotePlay() {
+                RemotePlaySetup.show(AppView.this, selectedApp.app, computer, managerBinder);
+            }
+
+            @Override
             public void onStart() {
-                ServerHelper.doStart(AppView.this, selectedApp.app, computer, managerBinder);
+                startApplication(selectedApp.app);
             }
 
             @Override
             public void onResume() {
-                ServerHelper.doStart(AppView.this, selectedApp.app, computer, managerBinder);
+                startApplication(selectedApp.app);
             }
 
             @Override
@@ -522,7 +725,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                 getString(R.string.applist_quit_confirmation),
                 getString(R.string.applist_menu_quit_and_start),
                 false,
-                () -> ServerHelper.doStart(AppView.this, selectedApp.app, computer, managerBinder),
+                () -> startApplication(selectedApp.app),
                 null);
     }
 
@@ -534,11 +737,22 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                 getString(R.string.applist_menu_quit),
                 true,
                 () -> {
+                    if (isRemotePlay() && (remoteBridge == null || managerBinder == null || suspendGridUpdates)) {
+                        return;
+                    }
                     suspendGridUpdates = true;
-                    ServerHelper.doQuit(AppView.this, computer, selectedApp.app, managerBinder, () -> {
-                        suspendGridUpdates = false;
-                        if (poller != null) {
-                            poller.pollNow();
+                    ComputerDetails endpoint = isRemotePlay() ? new ComputerDetails(remoteEndpoint) : computer;
+                    ServerHelper.doQuit(AppView.this, endpoint, selectedApp.app, managerBinder, () -> {
+                        if (isRemotePlay()) {
+                            runOnUiThread(() -> {
+                                suspendGridUpdates = false;
+                                scheduleRemoteRefresh(0);
+                            });
+                        } else {
+                            suspendGridUpdates = false;
+                            if (poller != null) {
+                                poller.pollNow();
+                            }
                         }
                     });
                 },
@@ -718,7 +932,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                 if (lastRunningAppId != 0&&!pref.passAppMenu) {
                     showApplicationActions(listView, arg1, pos, app);
                 } else {
-                    ServerHelper.doStart(AppView.this, app.app, computer, managerBinder);
+                    startApplication(app.app);
                 }
             }
         });

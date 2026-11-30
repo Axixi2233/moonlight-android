@@ -38,6 +38,11 @@ build/
 
 # Compiled JNI libraries folder
 **/jniLibs
+!/app/src/main/jniLibs/
+/app/src/main/jniLibs/*
+!/app/src/main/jniLibs/arm64-v8a/
+/app/src/main/jniLibs/arm64-v8a/*
+!/app/src/main/jniLibs/arm64-v8a/libtailcat.so
 app/.externalNativeBuild/
 
 # Optional private Kishi haptics implementation

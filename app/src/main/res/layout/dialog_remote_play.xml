@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_update_dialog_panel"
+    android:overScrollMode="ifContentScrolls">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:focusableInTouchMode="true"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/remote_play_title"
+            android:textColor="@color/home_primary_text"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/remotePlaySummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/remote_play_invitation_help"
+            android:textColor="@color/home_secondary_text"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:id="@+id/remotePlayEntry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+            <EditText
+                android:id="@+id/remotePlayAddress"
+                android:layout_width="0dp"
+                    android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:background="@drawable/settings_input_background"
+                android:hint="@string/remote_play_address"
+                android:imeOptions="actionDone|flagNoPersonalizedLearning"
+                android:inputType="textPassword"
+                android:maxLength="8192"
+                android:minHeight="48dp"
+                android:nextFocusDown="@+id/remotePlayConnect"
+                android:nextFocusRight="@+id/remotePlayScan"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:textColor="@color/home_primary_text"
+                android:textColorHint="@color/home_secondary_text"
+                android:textSize="14sp" />
+
+
+            <TextView
+                android:id="@id/remotePlayScan"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_app_dialog_action"
+                android:clickable="true"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:nextFocusLeft="@id/remotePlayAddress"
+                android:nextFocusDown="@id/remotePlayConnect"
+                android:paddingHorizontal="12dp"
+                android:text="@string/remote_play_scan"
+                android:textColor="@color/home_primary_text"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/remotePlayManagement"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/remotePlayUnlink"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_app_dialog_action"
+                android:clickable="true"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:text="@string/remote_play_unlink"
+                android:textColor="@color/home_primary_text"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/remotePlayRebind"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_app_dialog_action"
+                android:clickable="true"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:text="@string/remote_play_rebind"
+                android:textColor="@color/home_primary_text"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/remotePlayCancel"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_app_dialog_action"
+                android:clickable="true"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:nextFocusRight="@id/remotePlayConnect"
+                android:nextFocusUp="@id/remotePlayAddress"
+                android:text="@string/dialog_action_cancel"
+                android:textColor="@color/home_primary_text"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@id/remotePlayConnect"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_app_dialog_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:nextFocusLeft="@id/remotePlayCancel"
+                android:nextFocusUp="@id/remotePlayAddress"
+                android:text="@string/remote_play_bind"
+                android:textColor="@color/home_primary_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

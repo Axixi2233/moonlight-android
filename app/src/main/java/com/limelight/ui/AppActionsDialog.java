@@ -14,6 +14,7 @@ public final class AppActionsDialog extends BaseGameMenuDialog {
     public interface Listener {
         void onStart();
         void onResume();
+        void onRemotePlay();
         void onQuit();
         void onQuitAndStart();
         void onToggleVisibility();
@@ -25,6 +26,7 @@ public final class AppActionsDialog extends BaseGameMenuDialog {
     private int runningAppId;
     private boolean hidden;
     private boolean shortcutAvailable;
+    private boolean remotePlayAvailable;
     private Listener listener;
 
     public void setApp(NvApp app, int runningAppId, boolean hidden, boolean shortcutAvailable) {
@@ -32,6 +34,10 @@ public final class AppActionsDialog extends BaseGameMenuDialog {
         this.runningAppId = runningAppId;
         this.hidden = hidden;
         this.shortcutAvailable = shortcutAvailable;
+    }
+
+    public void setRemotePlayAvailable(boolean available) {
+        this.remotePlayAvailable = available;
     }
 
     public void setListener(Listener listener) {
@@ -55,6 +61,7 @@ public final class AppActionsDialog extends BaseGameMenuDialog {
         TextView detailsView = view.findViewById(R.id.tv_app_actions_details);
         Button startButton = view.findViewById(R.id.btn_app_actions_start);
         Button resumeButton = view.findViewById(R.id.btn_app_actions_resume);
+        Button remotePlayButton = view.findViewById(R.id.btn_app_actions_remote_play);
         Button quitButton = view.findViewById(R.id.btn_app_actions_quit);
         Button quitAndStartButton = view.findViewById(R.id.btn_app_actions_quit_and_start);
         Button showButton = view.findViewById(R.id.btn_app_actions_show);
@@ -74,6 +81,7 @@ public final class AppActionsDialog extends BaseGameMenuDialog {
 
         startButton.setVisibility(runningAppId == 0 ? View.VISIBLE : View.GONE);
         resumeButton.setVisibility(isRunning ? View.VISIBLE : View.GONE);
+        remotePlayButton.setVisibility(remotePlayAvailable ? View.VISIBLE : View.GONE);
         quitButton.setVisibility(isRunning ? View.VISIBLE : View.GONE);
         quitAndStartButton.setVisibility(hasOtherRunningApp ? View.VISIBLE : View.GONE);
         showButton.setVisibility(canToggleVisibility && hidden ? View.VISIBLE : View.GONE);
@@ -83,13 +91,14 @@ public final class AppActionsDialog extends BaseGameMenuDialog {
         backButton.setOnClickListener(v -> dismiss());
         startButton.setOnClickListener(v -> runAction(() -> listener.onStart()));
         resumeButton.setOnClickListener(v -> runAction(() -> listener.onResume()));
+        remotePlayButton.setOnClickListener(v -> runAction(() -> listener.onRemotePlay()));
         quitButton.setOnClickListener(v -> runAction(() -> listener.onQuit()));
         quitAndStartButton.setOnClickListener(v -> runAction(() -> listener.onQuitAndStart()));
         showButton.setOnClickListener(v -> runAction(() -> listener.onToggleVisibility()));
         hideButton.setOnClickListener(v -> runAction(() -> listener.onToggleVisibility()));
         shortcutButton.setOnClickListener(v -> runAction(() -> listener.onCreateShortcut()));
 
-        View firstAction = findFirstVisibleAction(startButton, resumeButton, quitAndStartButton,
+        View firstAction = findFirstVisibleAction(startButton, resumeButton, quitAndStartButton, remotePlayButton,
                 quitButton, showButton, hideButton, shortcutButton);
         (firstAction == null ? backButton : firstAction).requestFocus();
     }

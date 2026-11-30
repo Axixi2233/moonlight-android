@@ -164,6 +164,34 @@
     <string name="app_actions_hdr_supported">HDR supported</string>
     <string name="app_actions_hdr_unknown">Unknown</string>
     <string name="app_actions_details_format">App name: %1$s\nVideo capability: %2$s\nApplication ID: %3$d</string>
+    <string name="remote_play_title">Remote Play</string>
+    <string name="remote_play_device_key">Allow this device key on the StarCore星核 bridge</string>
+    <string name="remote_play_copy_key">Copy device key\n%1$s</string>
+    <string name="remote_play_key_copied">Device key copied</string>
+    <string name="remote_play_address">Paste invitation</string>
+    <string name="remote_play_invalid_address">This invitation is invalid, expired, or already used.</string>
+    <string name="remote_play_connect">Connect</string>
+    <string name="remote_play_unavailable">The remote play connection could not be prepared.</string>
+    <string name="remote_play_ending_stream">Ending the remote stream…</string>
+    <string name="remote_play_preparing">Preparing the remote play connection…</string>
+    <string name="remote_play_loading_apps">Connecting to StarCore星核 and loading applications…</string>
+    <string name="perf_network_status">Network status</string>
+    <string name="perf_network_address">Connection address</string>
+    <string name="perf_network_relay_server">Relay server</string>
+    <string name="perf_network_derp_id">DERP #%1$d</string>
+    <string name="perf_network_derp_region">DERP %1$s (#%2$d)</string>
+    <string name="perf_network_lan">LAN direct</string>
+    <string name="perf_network_public">Public internet direct</string>
+    <string name="perf_network_private">Private network</string>
+    <string name="perf_network_vpn">VPN</string>
+    <string name="perf_network_p2p">Remote Play · P2P direct</string>
+    <string name="perf_network_relay">Remote Play · Relay</string>
+    <string name="perf_network_remote_pending">Remote Play · Checking path</string>
+    <string name="perf_network_unknown">Undetermined</string>
+    <string name="perf_network_p2p_short">P2P</string>
+    <string name="perf_network_public_short" translatable="false">WAN</string>
+    <string name="perf_network_relay_short" translatable="false">DERP</string>
+    <string name="perf_network_remote_short">Remote</string>
     <string name="virtual_controller_config_title">Configure control</string>
     <string name="virtual_controller_config_summary">Choose how to adjust this virtual control.</string>
     <string name="virtual_controller_config_move">Move</string>
@@ -564,4 +592,20 @@
     <string name="virtual_display_off">Off</string>
     <string name="virtual_display_extend">Extended mode</string>
     <string name="virtual_display_only">Virtual display only</string>
+    <string name="remote_play_invitation_help">On the PC, open Remote Play in StarCore and create an invitation. Scan its QR code or paste the invitation within 5 minutes.</string>
+    <string name="remote_play_pair_first">Pair this device with the PC using a PIN before binding Remote Play. Connect to the same local network or use an existing direct address to pair.</string>
+    <string name="remote_play_start">Start playing</string>
+    <string name="remote_play_retry">Remote Play · Retry</string>
+    <string name="remote_play_no_apps">Remote Play · No apps</string>
+    <string name="remote_play_shortcut_accessibility">Remote Play on %1$s</string>
+    <string name="remote_play_bind">Bind</string>
+    <string name="remote_play_scan">Scan QR</string>
+    <string name="remote_play_scan_unavailable">Camera unavailable. You can paste the invitation.</string>
+    <string name="remote_play_binding">Binding Remote Play…</string>
+    <string name="remote_play_bound">%1$s\nRemote Play bound</string>
+    <string name="remote_play_revoked">%1$s\nStarCore星核 has revoked Remote Play access.</string>
+    <string name="remote_play_unlink">Unbind</string>
+    <string name="remote_play_unlink_confirm">Remove this device’s saved Remote Play binding? Its LAN pairing stays available.</string>
+    <string name="remote_play_rebind">Bind again</string>
+    <string name="remote_play_wrong_host">This invitation belongs to another host.</string>
 </resources>

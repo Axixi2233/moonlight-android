@@ -212,6 +212,13 @@ public class ServerHelper {
     public static void doQuit(final Activity parent,
                               final StreamReqBean reqBean,
                               final Runnable onComplete) {
+        doQuit(parent, reqBean, false, onComplete);
+    }
+
+    public static void doQuit(final Activity parent,
+                              final StreamReqBean reqBean,
+                              final boolean boundedRead,
+                              final Runnable onComplete) {
         Toast.makeText(parent, parent.getResources().getString(R.string.applist_quit_app) + " " + reqBean.getAppName() + "...", Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override
@@ -221,7 +228,7 @@ public class ServerHelper {
                 try {
                     httpConn = new NvHTTP(reqBean.getActiveAddress(), reqBean.getHttpsPort(),
                             reqBean.getUniqueId(), reqBean.getServerCert(), PlatformBinding.getCryptoProvider(parent));
-                    if (httpConn.quitApp()) {
+                    if (httpConn.quitApp(boundedRead)) {
                         message = parent.getResources().getString(R.string.applist_quit_success) + " " + reqBean.getAppName();
                     } else {
                         message = parent.getResources().getString(R.string.applist_quit_fail) + " " + reqBean.getAppName();

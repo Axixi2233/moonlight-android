@@ -34,6 +34,10 @@
             android:textSize="20dp"/>
 
         <TextView
+            android:id="@+id/appListHint"
+            android:layout_toStartOf="@+id/settingsButton"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="长按选中菜单有更多选项"
             android:layout_marginTop="25dp"
             android:textStyle="italic"

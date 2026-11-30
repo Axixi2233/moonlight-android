@@ -38,6 +38,9 @@ import com.limelight.stereo3d.Stereo3dOutputLayout;
 import com.limelight.nvstream.MicUplinkConnection;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.NvConnectionListener;
+import com.limelight.nvstream.RemotePlayBridge;
+import com.limelight.nvstream.StreamNetworkPath;
+import com.limelight.utils.RemotePlaySetup;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
@@ -117,6 +120,7 @@ import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.format.Formatter;
 import android.text.style.ForegroundColorSpan;
+import android.text.TextUtils;
 import android.util.Log;
 import android.util.Rational;
 import android.util.DisplayMetrics;
@@ -148,6 +152,7 @@ import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.InetAddress;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -372,6 +377,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public static final String EXTRA_PC_NAME = "PcName";
     public static final String EXTRA_APP_HDR = "HDR";
     public static final String EXTRA_SERVER_CERT = "ServerCert";
+    public static final String EXTRA_REMOTE_PLAY = "RemotePlayRequest";
+    private RemotePlayBridge remotePlayBridge;
+    private boolean remoteNativeStopPending;
+    private boolean remoteTeardownRequested;
+    private volatile boolean tailcatSession;
+    private volatile StreamNetworkPath ordinaryNetworkPath = StreamNetworkPath.UNKNOWN;
+    private volatile String ordinaryNetworkAddress;
 
     private ViewParent rootView;
 
@@ -812,6 +824,21 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return;
         }
 
+        String remoteRequest = getIntent().getStringExtra(EXTRA_REMOTE_PLAY);
+        boolean remotePlay = remoteRequest != null;
+        tailcatSession = remotePlay;
+        if (remotePlay) {
+            if (serverCert != null && RemotePlayBridge.HOST.equals(host)) {
+                remotePlayBridge = RemotePlaySetup.take(remoteRequest);
+            }
+            if (remotePlayBridge == null) {
+                Toast.makeText(this, R.string.remote_play_unavailable, Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
+            LimeLog.info("Tailcat stream adopted the prepared client");
+        }
+
         // Initialize the MediaCodec helper before creating the decoder
         GlPreferences glPrefs = GlPreferences.readPreferences(this);
         MediaCodecHelper.initialize(this, glPrefs.glRenderer);
@@ -978,8 +1005,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setBitrate(prefConfig.bitrate)
                 .setEnableSops(prefConfig.enableSops)
                 .enableLocalAudioPlayback(prefConfig.playHostAudio)
-                .setMaxPacketSize(1392)
-                .setRemoteConfiguration(StreamConfiguration.STREAM_CFG_AUTO) // NvConnection will perform LAN and VPN detection
+                .setMaxPacketSize(remotePlay ? 1024 : 1392)
+                .setRemoteConfiguration(remotePlay ? StreamConfiguration.STREAM_CFG_REMOTE
+                        : StreamConfiguration.STREAM_CFG_AUTO)
                 .setSupportedVideoFormats(supportedVideoFormats)
                 .setAttachedGamepadMask(gamepadMask)
                 .setClientRefreshRateX100((int)(displayRefreshRate * 100))
@@ -989,7 +1017,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setPPI(RazerUtils.getPPI(this))
                 .setRazerVD(prefConfig.razerVD)
                 .setControlStreamRttToleranceMs(prefConfig.touchStutterCompatibility ? 10 : 0)
-                .setUsbIpMode(prefConfig.usbIpMode)
+                .setUsbIpMode(!remotePlay && prefConfig.usbIpMode)
                 .setPersistGamepadsAfterDisconnect(!prefConfig.multiController)
                 .build();
 
@@ -2210,6 +2238,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         releaseBackgroundStreamWakeLock();
         if (connecting || connected) {
             decoderRenderer.prepareForStop();
+        }
+        if (tailcatSession) {
+            finishRemotePlay();
+        } else if (connecting || connected) {
             stopConnection();
         }
 
@@ -2370,14 +2402,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             int videoFormat = decoderRenderer.getActiveVideoFormat();
 
             displayedFailureDialog = true;
-            stopConnection();
-            if(isQuitSteamingFlag){
-                new Handler().postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        quitSteaming();
-                    }
-                },200); // 延时100毫秒
+            if (tailcatSession) {
+                finishRemotePlay();
+            } else {
+                stopConnection();
+                if (isQuitSteamingFlag) {
+                    new Handler().postDelayed(this::quitSteaming, 200);
+                }
             }
             if (prefConfig.enableLatencyToast) {
                 int averageEndToEndLat = decoderRenderer.getAverageEndToEndLatency();
@@ -4043,6 +4074,36 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         logSessionInfo("CONNECT", "完成阶段: " + stage);
     }
 
+    private void finishRemotePlay() {
+        if (remotePlayBridge == null || remoteTeardownRequested) {
+            return;
+        }
+        remoteTeardownRequested = true;
+        stopConnection();
+        if (!remoteNativeStopPending) {
+            finishRemotePlayAfterNativeStop();
+        }
+    }
+
+    private void finishRemotePlayAfterNativeStop() {
+        if (isQuitSteamingFlag && streamReqBean != null) {
+            LimeLog.info("Remote Play native stream stopped; asking host to close the session");
+            ServerHelper.doQuit(this, streamReqBean, true,
+                    () -> runOnUiThread(this::closeRemotePlayBridge));
+        } else {
+            closeRemotePlayBridge();
+        }
+    }
+
+    private void closeRemotePlayBridge() {
+        RemotePlayBridge bridge = remotePlayBridge;
+        remotePlayBridge = null;
+        if (bridge != null) {
+            LimeLog.info("Remote Play releasing stream bridge");
+            bridge.closeAsync();
+        }
+    }
+
     private void stopConnection() {
         stopConnection(null);
     }
@@ -4071,14 +4132,29 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // we prevent another thread from starting a connection before and
             // during the process of stopping this one.
             final NvConnection connectionToStop = conn;
-            new Thread() {
-                public void run() {
+            final boolean stoppingRemoteStream = remotePlayBridge != null;
+            if (stoppingRemoteStream) {
+                remoteNativeStopPending = true;
+            }
+            new Thread(() -> {
+                try {
                     connectionToStop.stop();
-                    if (afterStop != null) {
-                        runOnUiThread(afterStop);
+                } finally {
+                    if (stoppingRemoteStream || afterStop != null) {
+                        runOnUiThread(() -> {
+                            if (stoppingRemoteStream) {
+                                remoteNativeStopPending = false;
+                                if (remoteTeardownRequested) {
+                                    finishRemotePlayAfterNativeStop();
+                                }
+                            }
+                            if (afterStop != null) {
+                                afterStop.run();
+                            }
+                        });
                     }
                 }
-            }.start();
+            }, "Moonlight stream teardown").start();
         }
         else if (afterStop != null) {
             runOnUiThread(afterStop);
@@ -4101,7 +4177,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+        final int portTestResult = tailcatSession ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE :
+                MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
@@ -4117,7 +4194,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                     String dialogText = getResources().getString(R.string.conn_error_msg) + " " + stage +" (error "+errorCode+")";
 
-                    if (portFlags != 0) {
+                    if (!tailcatSession && portFlags != 0) {
                         dialogText += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +
                                 MoonBridge.stringifyPortFlags(portFlags, "\n");
                     }
@@ -4159,7 +4236,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER,443, portFlags);
+        final int portTestResult = tailcatSession ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE :
+                MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER,443, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
@@ -4221,7 +4299,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                             }
                         }
 
-                        if (portFlags != 0) {
+                        if (!tailcatSession && portFlags != 0) {
                             message += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +
                                     MoonBridge.stringifyPortFlags(portFlags, "\n");
                         }
@@ -4285,6 +4363,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionStarted() {
+        if (!tailcatSession) {
+            InetAddress peer = StreamNetworkPath.decodeEndpoint(MoonBridge.getStreamPeerAddress());
+            ordinaryNetworkAddress = peer == null ? streamHost : peer.getHostAddress();
+            ordinaryNetworkPath = StreamNetworkPath.forEndpoint(this, peer);
+        }
         logSessionInfo("CONNECT", "串流连接已建立");
         if (streamSessionLogger != null) {
             int appliedToleranceMs = MoonBridge.getControlStreamRttToleranceMs();
@@ -4796,13 +4879,61 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             public void run() {
                 if(prefConfig.enablePerfOverlayLite){
                     String displayText = buildLitePerfInfo(stats);
-                    CharSequence styledDisplayText = applyPerfOverlayColors(displayText);
-                    performanceOverlayLite.setText(styledDisplayText);
+                    performanceOverlayLite.setText(buildLitePerfDisplay(displayText));
                 }else{
                     renderFullPerfInfo(stats);
                 }
             }
         });
+    }
+
+    private StreamNetworkPath.Observation getRemoteNetworkObservation() {
+        RemotePlayBridge bridge = remotePlayBridge;
+        return bridge == null ? StreamNetworkPath.Observation.UNAVAILABLE : bridge.getNetworkPath();
+    }
+
+    private int getNetworkPathLabel(StreamNetworkPath path) {
+        switch (path) {
+            case LAN: return R.string.perf_network_lan;
+            case PUBLIC: return R.string.perf_network_public;
+            case PRIVATE: return R.string.perf_network_private;
+            case VPN: return R.string.perf_network_vpn;
+            case P2P: return R.string.perf_network_p2p;
+            case RELAY: return R.string.perf_network_relay;
+            default: return tailcatSession ? R.string.perf_network_remote_pending : R.string.perf_network_unknown;
+        }
+    }
+
+    private int getNetworkPathColor(StreamNetworkPath path) {
+        switch (path) {
+            case PUBLIC: return Color.rgb(146, 178, 255);
+            case P2P: return Color.rgb(111, 224, 238);
+            case RELAY: return Color.rgb(255, 180, 84);
+            default: return tailcatSession ? Color.rgb(194, 173, 250) : Color.WHITE;
+        }
+    }
+
+    private CharSequence buildLitePerfDisplay(String stats) {
+        CharSequence metrics = applyPerfOverlayColors(stats);
+        StreamNetworkPath path = tailcatSession ? getRemoteNetworkObservation().path
+                : connected ? ordinaryNetworkPath : StreamNetworkPath.UNKNOWN;
+        if (!tailcatSession && path != StreamNetworkPath.PUBLIC) {
+            performanceOverlayLite.setEllipsize(null);
+            return metrics;
+        }
+        int label;
+        switch (path) {
+            case PUBLIC: label = R.string.perf_network_public_short; break;
+            case P2P: label = R.string.perf_network_p2p_short; break;
+            case RELAY: label = R.string.perf_network_relay_short; break;
+            default: label = R.string.perf_network_remote_short; break;
+        }
+        SpannableString marker = new SpannableString(getString(label));
+        marker.setSpan(new ForegroundColorSpan(getNetworkPathColor(path)), 0, marker.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        // Keep the trailing badge visible when a narrow HUD cannot fit all metrics.
+        performanceOverlayLite.setEllipsize(TextUtils.TruncateAt.START);
+        return TextUtils.concat(metrics, "  ", marker);
     }
 
     private String buildLitePerfInfo(PerfOverlayStats stats) {
@@ -4855,6 +4986,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         if (stats == null) {
             addPerfRow("状态", "--");
+            addNetworkPerfRows();
             addPerfRow("USB/IP", buildUsbIpStatusText());
             addPerfRow("USB/IP地址", buildUsbIpAddressText(), true);
             return;
@@ -4890,7 +5022,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 : "关闭");
         addPerfRow("超分状态", buildUpscaleStatusText());
         addPerfRow("实际渲染链", buildRenderPipelineText());
-        addPerfRow("连接地址", nonEmpty(streamHost, "--"));
+        addNetworkPerfRows();
         addPerfRow("本地时长", buildSessionDurationText());
         addPerfRow("网络延迟", stats.networkLatencyMs > 0
                 ? stats.networkLatencyMs + " ms / 抖动 " + stats.networkLatencyVarianceMs + " ms"
@@ -4904,6 +5036,24 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         addPerfRow("USB手柄", buildUsbControllerStatusText());
         addPerfRow("USB/IP", buildUsbIpStatusText());
         addPerfRow("USB/IP地址", buildUsbIpAddressText(), true);
+    }
+
+    private void addNetworkPerfRows() {
+        StreamNetworkPath.Observation remote = getRemoteNetworkObservation();
+        StreamNetworkPath path = tailcatSession ? remote.path
+                : connected ? ordinaryNetworkPath : StreamNetworkPath.UNKNOWN;
+        if (path == StreamNetworkPath.RELAY) {
+            String region = remote.relayRegionCode.isEmpty()
+                    ? getString(R.string.perf_network_derp_id, remote.relayRegionId)
+                    : getString(R.string.perf_network_derp_region, remote.relayRegionCode, remote.relayRegionId);
+            addPerfRow(getString(R.string.perf_network_relay_server),
+                    remote.address.isEmpty() ? region : remote.address + "\n" + region);
+        } else {
+            String address = tailcatSession ? remote.address : ordinaryNetworkAddress;
+            addPerfRow(getString(R.string.perf_network_address), nonEmpty(address, "--"));
+        }
+        addPerfRow(getString(R.string.perf_network_status), getString(getNetworkPathLabel(path)), true,
+                getNetworkPathColor(path));
     }
 
     /** Read the service-owned USB/IP state without retaining an old handoff state in the UI. */
@@ -4927,6 +5077,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     /** Wrap overflowing performance values without changing text, font size or the HUD container geometry. */
     private void addPerfRow(String label, String value, boolean wrapValue) {
+        addPerfRow(label, value, wrapValue, Color.WHITE);
+    }
+
+    private void addPerfRow(String label, String value, boolean wrapValue, int color) {
         boolean multiline = wrapValue;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -4949,7 +5103,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f);
         valueView.setLayoutParams(valueParams);
         valueView.setText(applyPerfOverlayColors(nonEmpty(value, "--")));
-        valueView.setTextColor(Color.WHITE);
+        valueView.setTextColor(color);
         valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         valueView.setGravity(Gravity.END);
         valueView.setSingleLine(!multiline);
@@ -5536,7 +5690,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private boolean isBackgroundReconnectCandidate(int errorCode) {
-        if (errorCode == MoonBridge.ML_ERROR_GRACEFUL_TERMINATION ||
+        if (tailcatSession || errorCode == MoonBridge.ML_ERROR_GRACEFUL_TERMINATION ||
                 errorCode == MoonBridge.ML_ERROR_PROTECTED_CONTENT ||
                 errorCode == MoonBridge.ML_ERROR_FRAME_CONVERSION ||
                 isQuitSteamingFlag || isFinishing()) {

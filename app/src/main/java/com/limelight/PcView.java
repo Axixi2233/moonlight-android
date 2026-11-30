@@ -7,9 +7,11 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import com.bumptech.glide.Glide;
@@ -41,6 +43,7 @@ import com.limelight.ui.home.HomePageIndicatorView;
 import com.limelight.utils.DeviceUtils;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.HelpLauncher;
+import com.limelight.utils.RemotePlaySetup;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.UiHelper;
@@ -321,6 +324,11 @@ public class PcView extends Activity {
             }
 
             @Override
+            public void onRemotePlayShortcut(ComputerObject computer) {
+                com.limelight.utils.RemotePlaySetup.connect(PcView.this, computer.details, managerBinder);
+            }
+
+            @Override
             public void onHostActions(ComputerObject computer, View sourceView, int position) {
                 showComputerActions(sourceView, position, computer);
             }
@@ -549,6 +557,7 @@ public class PcView extends Activity {
     protected void onStop() {
         super.onStop();
 
+        com.limelight.utils.RemotePlaySetup.cancel(this);
         dismissPairingDialog();
         if (hostAddressDialog != null) {
             hostAddressDialog.dismiss();
@@ -570,7 +579,27 @@ public class PcView extends Activity {
         dialog.setDimAmount(0.46f);
         dialog.setCancelOutside(true);
         dialog.setComputer(details);
+        dialog.setRemotePlayAvailable(com.limelight.utils.RemotePlaySetup.supported());
         dialog.setListener(new PcActionsDialog.Listener() {
+            @Override
+            public void onRemotePlay(ComputerDetails selectedComputer) {
+                if (com.limelight.utils.RemotePlaySetup.available(selectedComputer)) {
+                    com.limelight.utils.RemotePlaySetup.show(PcView.this, null, selectedComputer, managerBinder);
+                } else {
+                    boolean reachable = selectedComputer.state == ComputerDetails.State.ONLINE
+                            && selectedComputer.activeAddress != null;
+                    if (reachable) {
+                        AppDialog.showConfirm(PcView.this, getString(R.string.remote_play_title),
+                                getString(R.string.remote_play_pair_first), getString(R.string.home_host_pair),
+                                false, () -> doPair(selectedComputer), null);
+                    } else {
+                        AppDialog.showMessage(PcView.this, getString(R.string.remote_play_title),
+                                getString(R.string.remote_play_pair_first),
+                                getString(R.string.dialog_action_close), null);
+                    }
+                }
+            }
+
             @Override
             public void onResumeStream(ComputerDetails selectedComputer) {
                 if (managerBinder == null) {
@@ -959,18 +988,24 @@ public class PcView extends Activity {
         }
     }
 
+    public void refreshRemotePlayShortcuts() {
+        syncHomeHosts();
+    }
+
     private void syncHomeHosts() {
         if (hostCarousel == null || pcGridAdapter == null) {
             return;
         }
 
         List<ComputerObject> computers = new ArrayList<>();
+        Map<ComputerObject, Integer> hostRanks = new HashMap<>();
         for (int index = 0; index < pcGridAdapter.getCount(); index++) {
-            computers.add((ComputerObject) pcGridAdapter.getItem(index));
+            ComputerObject computer = (ComputerObject) pcGridAdapter.getItem(index);
+            computers.add(computer);
+            hostRanks.put(computer, getHostSortRank(computer));
         }
         Collections.sort(computers, (left, right) -> {
-            int stateComparison = Integer.compare(
-                    getHostSortRank(left), getHostSortRank(right));
+            int stateComparison = Integer.compare(hostRanks.get(left), hostRanks.get(right));
             if (stateComparison != 0) {
                 return stateComparison;
             }
@@ -988,12 +1023,15 @@ public class PcView extends Activity {
         configureHomeLayout();
     }
 
-    private static int getHostSortRank(ComputerObject computer) {
+    private int getHostSortRank(ComputerObject computer) {
         if (computer == null || computer.details == null
                 || computer.details.state == ComputerDetails.State.UNKNOWN) {
             return 1;
         }
-        return computer.details.state == ComputerDetails.State.ONLINE ? 0 : 2;
+        if (computer.details.state == ComputerDetails.State.ONLINE) {
+            return 0;
+        }
+        return RemotePlaySetup.hasBinding(this, computer.details) ? 2 : 3;
     }
 
     private void launchAddHost() {
