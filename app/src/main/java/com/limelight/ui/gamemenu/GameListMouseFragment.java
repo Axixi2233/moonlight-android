@@ -1,5 +1,6 @@
 package com.limelight.ui.gamemenu;
 
+import android.app.Activity;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.AdapterView;
@@ -7,6 +8,7 @@ import android.widget.ImageButton;
 import android.widget.ListView;
 import android.widget.TextView;
 
+import com.limelight.Game;
 import com.limelight.R;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuDialog;
 import com.limelight.ui.gamemenu.adapter.GameMenuQuickKeyboardAdapter;
@@ -59,13 +61,16 @@ public class GameListMouseFragment extends BaseGameMenuDialog {
         gameMenus.add(new GameMenuQuickBean("隐藏/显示电脑端鼠标光标",null));
         GameMenuQuickKeyboardAdapter adapter=new GameMenuQuickKeyboardAdapter(getActivity(),gameMenus);
         adapter.setType(1);
+        adapter.setActiveMouseMode(getActiveModePosition(strings.length));
         lv_menu.setAdapter(adapter);
-        adapter.notifyDataSetChanged();
         lv_menu.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
                 if(onClick!=null){
                     onClick.click(gameMenus.get(position).getName(),position);
+                    if (position < strings.length) {
+                        adapter.setActiveMouseMode(getActiveModePosition(strings.length));
+                    }
                 }
             }
         });
@@ -74,6 +79,17 @@ public class GameListMouseFragment extends BaseGameMenuDialog {
     @Override
     public float getDimAmount() {
         return super.getDimAmount();
+    }
+
+    private int getActiveModePosition(int modeCount) {
+        Activity activity = getActivity();
+        if (activity instanceof Game) {
+            int mode = ((Game) activity).getCurrentMouseMode();
+            if (mode >= 0 && mode < modeCount) {
+                return mode;
+            }
+        }
+        return AdapterView.INVALID_POSITION;
     }
 
     public void setTitle(String title) {

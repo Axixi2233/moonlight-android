@@ -359,6 +359,7 @@
             <Button
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
                 android:background="@drawable/ic_game_menu_btn_selector"
                 android:drawableLeft="@drawable/ic_axi_touch"
                 android:drawablePadding="4dp"

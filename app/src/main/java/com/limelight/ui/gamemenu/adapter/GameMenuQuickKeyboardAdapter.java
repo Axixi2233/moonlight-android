@@ -2,7 +2,6 @@ package com.limelight.ui.gamemenu.adapter;
 
 import android.content.Context;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -28,6 +27,7 @@ public class GameMenuQuickKeyboardAdapter extends BaseAdapter {
 
     //0-快捷键 1-鼠标模式切换 2--组合键
     private int type;
+    private int activeMouseMode = -1;
 
     public GameMenuQuickKeyboardAdapter(Context context,List<GameMenuQuickBean> datas) {
         this.datas = datas;
@@ -36,6 +36,14 @@ public class GameMenuQuickKeyboardAdapter extends BaseAdapter {
 
     public void setType(int type) {
         this.type = type;
+    }
+
+    /** Updates the marker in the mouse and touch list. */
+    public void setActiveMouseMode(int position) {
+        if (activeMouseMode != position) {
+            activeMouseMode = position;
+            notifyDataSetChanged();
+        }
     }
 
     public void setDatas(List<GameMenuQuickBean> datas) {
@@ -81,18 +89,14 @@ public class GameMenuQuickKeyboardAdapter extends BaseAdapter {
                 holder.tx_title.setTypeface(Typeface.defaultFromStyle(Typeface.NORMAL));
             }
         }
-        int resId=-1;
-        if(type==1){
-            resId=R.drawable.ic_axi_touch;
-        }
-        if(type==2){
-            resId=R.drawable.ic_axi_keyboard_list;
-        }
-        if(resId!=-1){
-            Drawable drawable = convertView.getResources().getDrawable(resId);
-            drawable.setBounds(0, 0, drawable.getMinimumWidth(),
-                    drawable.getMinimumHeight());
-            holder.tx_title.setCompoundDrawables(drawable, null,null, null);
+        if (type == 1) {
+            boolean selected = position == activeMouseMode;
+            holder.tx_title.setCompoundDrawablesWithIntrinsicBounds(
+                    R.drawable.ic_axi_touch, 0,
+                    selected ? R.drawable.ic_game_menu_selected_dot : 0, 0);
+            holder.tx_title.setContentDescription(selected ? holder.tx_title.getText() + "，已选中" : null);
+        } else if (type == 2) {
+            holder.tx_title.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_axi_keyboard_list, 0, 0, 0);
         }
         return convertView;
     }

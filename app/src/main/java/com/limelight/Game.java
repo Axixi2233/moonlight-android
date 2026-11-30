@@ -5471,6 +5471,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
+    /** Returns the mouse and touch mode currently applied to this stream. */
+    public int getCurrentMouseMode() {
+        return currentMouseMode;
+    }
+
     public void switchMouseModel(int which){
         cancelStylusInput();
         currentMouseMode = which;
