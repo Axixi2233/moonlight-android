@@ -3,6 +3,8 @@ package com.limelight.nvstream.http;
 import android.os.Build;
 import android.text.TextUtils;
 
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -11,8 +13,12 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.ProtocolException;
 import java.net.Proxy;
 import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -26,6 +32,7 @@ import java.security.cert.X509Certificate;
 import java.util.LinkedList;
 import java.util.ListIterator;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Stack;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -34,6 +41,7 @@ import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
@@ -55,10 +63,15 @@ import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.utils.RazerUtils;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import okhttp3.ConnectionPool;
 import okhttp3.HttpUrl;
+import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
+import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
@@ -66,6 +79,9 @@ import okhttp3.ResponseBody;
 public class NvHTTP {
     private String uniqueId;
     private PairingManager pm;
+
+    private static final int FILE_TRANSFER_CHUNK_SIZE = 128 * 1024;
+    private static final MediaType FILE_TRANSFER_BINARY = MediaType.get("application/octet-stream");
 
     private static final int DEFAULT_HTTPS_PORT = 47984;
     public static final int DEFAULT_HTTP_PORT = 47989;
@@ -87,7 +103,9 @@ public class NvHTTP {
     private X509TrustManager defaultTrustManager;
     private X509TrustManager trustManager;
     private X509KeyManager keyManager;
-    private X509Certificate serverCert;
+    private volatile X509Certificate serverCert;
+    private X509Certificate fileTransferServerCert;
+    private OkHttpClient fileTransferClient;
 
     private String clientName;
 
@@ -912,6 +930,218 @@ public class NvHTTP {
                 }
             }
             return new org.json.JSONObject(payload);
+        }
+    }
+
+
+    /**
+     * Sends a request to the paired StarCore file-transfer endpoint using its pinned TLS certificate.
+     * A null body selects GET, while a non-null body, including an empty byte array, selects POST.
+     */
+    public byte[] requestFileTransfer(String action, Map<String, String> arguments, byte[] postBody) throws IOException {
+        long started = System.nanoTime();
+        try {
+            OkHttpClient client = getFileTransferClient();
+            HttpUrl url = getCompleteUrl(getHttpsUrl(true), "file-transfer", null);
+            Request request = buildFileTransferRequest(url, action, arguments, postBody);
+            return executeFileTransferRequest(client, request, action);
+        } catch (IOException error) {
+            String detail = error instanceof HostFileTransferException
+                    ? "HTTP " + ((HostFileTransferException) error).getStatusCode()
+                    : error.getClass().getSimpleName();
+            if (error.getCause() != null) {
+                detail += " (" + error.getCause().getClass().getSimpleName() + ")";
+            }
+            LimeLog.warning("StarCore file transfer " + action + " failed after " +
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) + " ms: " + detail);
+            if (isFileTransferDisconnect(error) || error instanceof SocketTimeoutException) {
+                throw new FileTransferConnectionException(error);
+            }
+            throw error;
+        }
+    }
+
+    /** Retry one interrupted read from its original position using the same paired TLS client. */
+    static byte[] executeFileTransferRequest(OkHttpClient client, Request request, String action) throws IOException {
+        try {
+            return requestFileTransferOnce(client, request, action);
+        } catch (IOException error) {
+            if (!"GET".equals(request.method()) || Thread.currentThread().isInterrupted()
+                    || !isFileTransferDisconnect(error)) {
+                throw error;
+            }
+            client.connectionPool().evictAll();
+            return requestFileTransferOnce(client, request, action);
+        }
+    }
+
+    private static byte[] requestFileTransferOnce(OkHttpClient client, Request request, String action)
+            throws IOException {
+        try (Response response = client.newCall(request).execute()) {
+            return readFileTransferResponse(response, action);
+        }
+    }
+
+    private static boolean isFileTransferDisconnect(IOException error) {
+        if (error instanceof SSLHandshakeException || error instanceof SSLPeerUnverifiedException) {
+            return false;
+        }
+        return error instanceof SSLException || error instanceof SocketException
+                || error instanceof EOFException || error.getCause() instanceof EOFException
+                || (error instanceof ProtocolException && "unexpected end of stream".equals(error.getMessage()));
+    }
+
+    /** Retire pooled sockets before the GameStream HTTPS server's five-second idle timeout. */
+    static ConnectionPool newFileTransferConnectionPool() {
+        return new ConnectionPool(1, 3, TimeUnit.SECONDS);
+    }
+
+    private synchronized OkHttpClient getFileTransferClient() throws IOException {
+        final X509Certificate pairedCert = serverCert;
+        if (pairedCert == null) {
+            throw new HostFileTransferException(401, "unpaired");
+        }
+        if (fileTransferClient != null && pairedCert.equals(fileTransferServerCert)) {
+            return fileTransferClient;
+        }
+
+        X509TrustManager pinnedTrust = new X509TrustManager() {
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                throw new CertificateException("Client trust is not supported");
+            }
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                if (chain == null || chain.length == 0 || !pairedCert.equals(chain[0])) {
+                    throw new CertificateException("Paired host certificate mismatch");
+                }
+            }
+        };
+        fileTransferClient = httpClientLongConnectTimeout.newBuilder()
+                .sslSocketFactory(new FileTransferTlsSocketFactory(keyManager, pinnedTrust), pinnedTrust)
+                .hostnameVerifier((hostname, session) -> {
+                    try {
+                        Certificate[] chain = session.getPeerCertificates();
+                        return chain.length != 0 && pairedCert.equals(chain[0]);
+                    } catch (SSLPeerUnverifiedException e) {
+                        return false;
+                    }
+                })
+                .connectionPool(newFileTransferConnectionPool())
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .callTimeout(15, TimeUnit.SECONDS)
+                .build();
+        fileTransferServerCert = pairedCert;
+        return fileTransferClient;
+    }
+
+    /** Encode file paths, names and other arguments as individual query parameters. */
+    static Request buildFileTransferRequest(HttpUrl url, String action, Map<String, String> arguments,
+                                            byte[] postBody) throws IOException {
+        HttpUrl.Builder target = url.newBuilder().addQueryParameter("action", action);
+        if (arguments != null) {
+            for (Map.Entry<String, String> argument : arguments.entrySet()) {
+                if (url.queryParameterNames().contains(argument.getKey()) || "action".equals(argument.getKey())) {
+                    throw new IOException("Invalid file transfer argument");
+                }
+                target.addQueryParameter(argument.getKey(), argument.getValue());
+            }
+        }
+        Request.Builder builder = new Request.Builder().url(target.build());
+        if (postBody != null) {
+            if (postBody.length > FILE_TRANSFER_CHUNK_SIZE) {
+                throw new IOException("File transfer chunk exceeds the size limit");
+            }
+            builder.post(RequestBody.create(postBody, FILE_TRANSFER_BINARY));
+        }
+        return builder.build();
+    }
+
+    /** Bound the response after decompression and preserve octet-stream data without text decoding. */
+    static byte[] readFileTransferResponse(Response response, String action) throws IOException {
+        ResponseBody body = response.body();
+        if (body == null) {
+            if (!response.isSuccessful()) {
+                throw fileTransferError(response.code(), null);
+            }
+            throw new IOException("Host returned no file transfer data");
+        }
+
+        boolean reading = "read".equals(action);
+        boolean octetStream = body.contentType() != null
+                && "application".equals(body.contentType().type())
+                && "octet-stream".equals(body.contentType().subtype());
+        int limit = !response.isSuccessful() ? 16 * 1024
+                : reading ? FILE_TRANSFER_CHUNK_SIZE : 512 * 1024;
+        byte[] payload = readFileTransferPayload(body, limit);
+        if (response.isSuccessful() && reading && octetStream) {
+            return payload;
+        }
+
+        String text = new String(payload, StandardCharsets.UTF_8).trim();
+        if (text.startsWith("<")) {
+            try {
+                // Older Sunshine responds to unrecognized endpoints with a GameStream XML status.
+                getXmlString(text, "file-transfer", false);
+            } catch (HostHttpResponseException e) {
+                throw fileTransferError(e.getErrorCode(), null);
+            } catch (XmlPullParserException | NumberFormatException e) {
+                if (response.isSuccessful()) {
+                    throw new IOException("Host returned an invalid file transfer response", e);
+                }
+            }
+        }
+        if (!response.isSuccessful()) {
+            String reason = null;
+            try {
+                JsonElement json = JsonParser.parseString(text);
+                if (json.isJsonObject()) {
+                    JsonElement error = json.getAsJsonObject().get("error");
+                    if (error != null && error.isJsonPrimitive() && error.getAsJsonPrimitive().isString()) {
+                        reason = error.getAsString();
+                    }
+                }
+            } catch (JsonParseException ignored) {
+                // Plain HTTP status is sufficient to report unrecognized host responses.
+            }
+            throw fileTransferError(response.code(), reason);
+        }
+        if (reading || !text.startsWith("{")) {
+            throw new IOException("Host returned an invalid file transfer response");
+        }
+        return payload;
+    }
+
+    private static HostFileTransferException fileTransferError(int code, String reason) {
+        if (reason == null || reason.isEmpty()) {
+            reason = code == 404 || code == 405 || code == 501 ? "unsupported" : "http_error";
+        }
+        return new HostFileTransferException(code, reason);
+    }
+
+    private static byte[] readFileTransferPayload(ResponseBody body, int limit) throws IOException {
+        if (body.contentLength() > limit) {
+            throw new IOException("Host file transfer response exceeds the size limit");
+        }
+        try (InputStream input = body.byteStream();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int length;
+            while ((length = input.read(buffer)) != -1) {
+                if (length > limit - output.size()) {
+                    throw new IOException("Host file transfer response exceeds the size limit");
+                }
+                output.write(buffer, 0, length);
+            }
+            return output.toByteArray();
         }
     }
 

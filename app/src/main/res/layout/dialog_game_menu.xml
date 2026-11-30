@@ -426,6 +426,19 @@
                 android:textSize="11dp" />
 
             <Button
+                android:id="@+id/bt_file_transfer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/ic_game_menu_btn_selector"
+                android:drawableLeft="@drawable/ic_axi_file_transfer"
+                android:drawableRight="@drawable/ic_axi_arrow"
+                android:drawablePadding="4dp"
+                android:layout_marginTop="5dp"
+                android:gravity="left|center_vertical"
+                android:padding="10dp"
+                android:text="@string/file_transfer_title"
+                android:textSize="11dp" />
+            <Button
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"

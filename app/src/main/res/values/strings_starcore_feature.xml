@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="starcore_feature_guide_title">需要星核 PC 端</string>
+    <string name="starcore_feature_guide_message">当前主机不支持%1$s。请在电脑上安装或更新星核 PC 端，然后重新连接主机。</string>
+    <string name="starcore_feature_guide_open">查看星核</string>
+    <string name="starcore_feature_guide_no_browser">无法打开浏览器</string>
+</resources>

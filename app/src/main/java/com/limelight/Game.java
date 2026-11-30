@@ -58,6 +58,7 @@ import com.limelight.log.StreamSessionLogger;
 import com.limelight.log.StreamTelemetryReporter;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.ui.gamemenu.GameFileTransferFragment;
 import com.limelight.ui.gamemenu.GameMenuFragment;
 import com.limelight.ui.AppDialog;
 import com.limelight.ui.GameGestures;
@@ -74,6 +75,7 @@ import com.limelight.ui.floatingview.AXFloatingMagnetView;
 import com.limelight.ui.floatingview.AXFloatingView;
 import com.limelight.ui.floatingview.AXFloatingViewListener;
 import com.limelight.utils.Dialog;
+import com.limelight.utils.FileTransferQueue;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.RazerUtils;
 import com.limelight.utils.ServerHelper;
@@ -84,6 +86,7 @@ import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.app.Service;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -150,6 +153,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
@@ -246,7 +250,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private StreamLoadingOverlayController streamLoadingController;
     private boolean displayedFailureDialog = false;
     private boolean connecting = false;
-    public boolean connected = false;
+    public volatile boolean connected = false;
     private boolean awaitingRecordAudioPermission = false;
     private boolean autoEnterPip = false;
     private boolean surfaceCreated = false;
@@ -388,6 +392,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private ViewParent rootView;
 
     private StreamReqBean streamReqBean;
+    private NvHTTP fileTransferHttp;
+    private FileTransferQueue fileTransferQueue;
+    private static final int FILE_TRANSFER_ACTIVITY_REQUEST = 0x4781;
+    private boolean fileTransferExternalActivity;
     private ConnectivityManager connManager;
 
     private TextView performanceRumble;
@@ -2198,6 +2206,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        closeFileTransferQueue();
         logSessionInfo("LIFECYCLE", "串流页面正在销毁");
         backgroundReconnectHandler.removeCallbacksAndMessages(null);
         sessionTelemetryHandler.removeCallbacksAndMessages(null);
@@ -2382,8 +2391,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             keyBoardLayoutController.hide();
         }
 
-        if(dialogGameMenu!=null&&dialogGameMenu.isVisible()){
-            dialogGameMenu.dismiss();
+        if (dialogGameMenu != null && !fileTransferExternalActivity) {
+            android.app.Fragment transferPanel = getFragmentManager()
+                    .findFragmentByTag(GameFileTransferFragment.TAG);
+            if (transferPanel instanceof GameFileTransferFragment) {
+                ((GameFileTransferFragment) transferPanel).dismissWithBrowser();
+            }
+            if (dialogGameMenu.isVisible()) dialogGameMenu.dismiss();
         }
 
         if (restartingForBackgroundReconnect || isChangingConfigurations()) {
@@ -4117,6 +4131,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (connecting || connected) {
             logSessionInfo("CONNECT", "请求停止串流连接");
             connecting = connected = false;
+            closeFileTransferQueue();
             UiHelper.notifyHdrWindowStatus(this, false);
             updatePipAutoEnter();
             audioRenderer = null;
@@ -6128,6 +6143,66 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private GameMenuFragment dialogGameMenu;
+
+    /** Own transfer work for as long as the current stream remains connected. */
+    public FileTransferQueue getFileTransferQueue() {
+        if (fileTransferQueue == null && connected) {
+            String hostId = getIntent().getStringExtra(EXTRA_PC_UUID);
+            fileTransferQueue = new FileTransferQueue(getApplicationContext(), this::requestFileTransfer,
+                    () -> getRemoteNetworkObservation().path == StreamNetworkPath.RELAY, hostId);
+        }
+        return fileTransferQueue;
+    }
+
+    private void closeFileTransferQueue() {
+        if (fileTransferQueue != null) {
+            fileTransferQueue.close();
+            fileTransferQueue = null;
+        }
+    }
+
+    /** Use the same paired endpoint as the active stream, reusing the HTTP instance across chunks. */
+    public byte[] requestFileTransfer(String action, Map<String, String> arguments, byte[] postBody)
+            throws IOException {
+        return getFileTransferHttp().requestFileTransfer(action, arguments, postBody);
+    }
+
+    private synchronized NvHTTP getFileTransferHttp() throws IOException {
+        StreamReqBean request = streamReqBean;
+        if (!connected || request == null || request.getServerCert() == null) {
+            throw new IOException(getString(R.string.file_transfer_unavailable_session));
+        }
+        if (fileTransferHttp == null) {
+            fileTransferHttp = new NvHTTP(request.getActiveAddress(), request.getHttpsPort(),
+                    request.getUniqueId(), request.getServerCert(), request.getCryptoProvider());
+        }
+        return fileTransferHttp;
+    }
+
+    /** Retain the game menu while an Android document picker or viewer covers the stream. */
+    public boolean startFileTransferActivity(Intent intent) {
+        if (fileTransferExternalActivity || isFinishing()) return false;
+        try {
+            fileTransferExternalActivity = true;
+            startActivityForResult(intent, FILE_TRANSFER_ACTIVITY_REQUEST);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException error) {
+            fileTransferExternalActivity = false;
+            return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != FILE_TRANSFER_ACTIVITY_REQUEST) return;
+
+        fileTransferExternalActivity = false;
+        android.app.Fragment panel = getFragmentManager().findFragmentByTag(GameFileTransferFragment.TAG);
+        if (panel instanceof GameFileTransferFragment && connected) {
+            ((GameFileTransferFragment) panel).onExternalActivityResult(resultCode, data);
+        }
+    }
     @Override
     public void showGameMenu() {
         cancelStylusInput();

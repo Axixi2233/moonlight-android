@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_transfer_title">文件传输</string>
+    <string name="file_transfer_back">返回</string>
+    <string name="file_transfer_send">发送文件到 PC</string>
+    <string name="file_transfer_browse">从 PC 下载</string>
+    <string name="file_transfer_receive_location">PC 接收目录：%1$s</string>
+    <string name="file_transfer_save_location">手机下载目录：%1$s</string>
+    <string name="file_transfer_default_location" translatable="false">Download/StarCore</string>
+    <string name="file_transfer_choose_location">首次下载时选择或创建 Download/StarCore</string>
+    <string name="file_transfer_selected_location">已授权的目录</string>
+    <string name="file_transfer_loading">正在读取主机文件传输设置…</string>
+    <string name="file_transfer_loading_folder">正在读取目录…</string>
+    <string name="file_transfer_unsupported">请更新 StarCore 星核 PC 端以使用文件传输</string>
+    <string name="file_transfer_disabled">主机已关闭文件传输</string>
+    <string name="file_transfer_unavailable_session">当前串流无法使用文件传输</string>
+    <string name="file_transfer_load_failed">无法读取主机文件，请重试</string>
+    <string name="file_transfer_folder_failed">无法读取此目录，请重试</string>
+    <string name="file_transfer_no_shares">PC 尚未共享任何目录</string>
+    <string name="file_transfer_empty_folder">此目录为空</string>
+    <string name="file_transfer_folder">文件夹</string>
+    <string name="file_transfer_more">加载更多</string>
+    <string name="file_transfer_download">下载</string>
+    <string name="file_transfer_download_count">下载（%1$d）</string>
+    <string name="file_transfer_selected">已选中</string>
+    <string name="file_transfer_incoming">下载记录（%1$d）</string>
+    <string name="file_transfer_outgoing">上传记录（%1$d）</string>
+    <string name="file_transfer_history_expanded">%1$s，已展开</string>
+    <string name="file_transfer_history_collapsed">%1$s，已折叠</string>
+    <string name="file_transfer_clear_history">清空记录</string>
+    <string name="file_transfer_empty_history">暂无传输记录</string>
+    <string name="file_transfer_cancel">取消</string>
+    <string name="file_transfer_retry">重试</string>
+    <string name="file_transfer_open">打开</string>
+    <string name="file_transfer_waiting">等待传输</string>
+    <string name="file_transfer_progress">%1$s / %2$s · %3$d%%</string>
+    <string name="file_transfer_progress_unknown">%1$s · 传输中</string>
+    <string name="file_transfer_complete">已完成</string>
+    <string name="file_transfer_canceled">已取消</string>
+    <string name="file_transfer_failed">传输失败</string>
+    <string name="file_transfer_connection_interrupted">与主机的连接中断，请重试</string>
+    <string name="file_transfer_status_detail">%1$s · %2$s</string>
+    <string name="file_transfer_picker_unavailable">无法打开系统文件选择器</string>
+    <string name="file_transfer_destination_unavailable">无法访问所选目录，请重新选择</string>
+    <string name="file_transfer_open_unavailable">无法打开此文件</string>
+</resources>
