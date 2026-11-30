@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_update_dialog_panel"
+    android:overScrollMode="ifContentScrolls">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/about_feedback"
+            android:textColor="#FFF7F7F2"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/about_feedback_intro"
+            android:textColor="#FFC6CEDB"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_update_dialog_card"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/about_feedback_email_title"
+                android:textColor="#FFC6CEDB"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/about_feedback_email"
+                android:textColor="#FFF7F7F2"
+                android:textDirection="ltr"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btn_feedback_copy_email"
+                style="@style/AboutActionButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:nextFocusDown="@id/btn_feedback_logs"
+                android:nextFocusForward="@id/btn_feedback_logs"
+                android:text="@string/about_feedback_copy_email" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/about_feedback_logs_title"
+            android:textColor="#FFF7F7F2"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/about_feedback_logs_hint"
+            android:textColor="#FFC6CEDB"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btn_feedback_close"
+                style="@style/AboutActionButton"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:nextFocusRight="@id/btn_feedback_logs"
+                android:text="@string/dialog_action_close" />
+
+            <TextView
+                android:id="@+id/btn_feedback_logs"
+                style="@style/AboutActionButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="2"
+                android:background="@drawable/bg_app_dialog_primary"
+                android:nextFocusForward="@id/btn_feedback_close"
+                android:nextFocusLeft="@id/btn_feedback_close"
+                android:nextFocusUp="@id/btn_feedback_copy_email"
+                android:text="@string/about_feedback_open_logs" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

@@ -2,6 +2,8 @@ package com.limelight;
 
 import android.app.AlertDialog;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -14,6 +16,7 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 import com.limelight.ui.AppDialog;
 import com.limelight.utils.UpdateChecker;
 
@@ -66,6 +69,11 @@ public class AboutActivity extends BaseActivity implements View.OnClickListener 
             return;
         }
 
+        if (v.getId() == R.id.tv_about_feedback) {
+            showFeedbackDialog(v);
+            return;
+        }
+
         if (v.getId() == R.id.iv_douyin) {
             UpdateChecker.openUrl(this,"https://v.douyin.com/zm9GLKUfBW8/");
             return;
@@ -96,13 +104,42 @@ public class AboutActivity extends BaseActivity implements View.OnClickListener 
         }
 
         if (v.getId() == R.id.lv_starcore) {
-            UpdateChecker.openUrl(this,"https://pan.quark.cn/s/9a334d831290");
+            UpdateChecker.openUrl(this,"https://www.axixi.top/products/starcore");
         }
 
-        if (v.getId() == R.id.lv_sunshine) {
-            UpdateChecker.openUrl(this,"https://pan.quark.cn/s/9a334d831290");
+    }
+
+    private void showFeedbackDialog(View trigger) {
+        View content = getLayoutInflater().inflate(R.layout.dialog_about_feedback, null, false);
+        AlertDialog dialog = AppDialog.createCustomDialog(this, content, true);
+        if (dialog == null) {
+            return;
         }
 
+        View copy = content.findViewById(R.id.btn_feedback_copy_email);
+        View logs = content.findViewById(R.id.btn_feedback_logs);
+        View close = content.findViewById(R.id.btn_feedback_close);
+
+        copy.setOnClickListener(v -> copyFeedbackEmail());
+        logs.setOnClickListener(v -> {
+            dialog.dismiss();
+            startActivity(new Intent(this, StreamLogFilesActivity.class));
+        });
+        close.setOnClickListener(v -> dialog.dismiss());
+        dialog.setOnDismissListener(ignored -> trigger.requestFocus());
+        AppDialog.showCustomDialog(this, dialog, 0.90f, 420, copy, close, copy, logs, close);
+    }
+
+    private void copyFeedbackEmail() {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            Toast.makeText(this, R.string.about_feedback_email_copy_failed, Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        clipboard.setPrimaryClip(ClipData.newPlainText(
+                getString(R.string.about_feedback_email_title), getString(R.string.about_feedback_email)));
+        Toast.makeText(this, R.string.about_feedback_email_copied, Toast.LENGTH_SHORT).show();
     }
 
     public static void showSponsoredQrDialog(Activity activity) {

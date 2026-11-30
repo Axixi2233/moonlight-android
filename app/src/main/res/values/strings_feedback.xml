@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_feedback">问题反馈</string>
+    <string name="about_feedback_link"><u>问题反馈</u></string>
+    <string name="about_feedback_intro">请在邮件中说明复现步骤、实际现象和预期结果，并附上设备型号、系统版本和应用版本。如有截图，也可一并附上。</string>
+    <string name="about_feedback_email_title">反馈邮箱</string>
+    <string name="about_feedback_email" translatable="false">genng2019@gmail.com</string>
+    <string name="about_feedback_copy_email">复制邮箱</string>
+    <string name="about_feedback_email_copied">已复制反馈邮箱</string>
+    <string name="about_feedback_email_copy_failed">无法复制邮箱</string>
+    <string name="about_feedback_logs_title">串流日志</string>
+    <string name="about_feedback_logs_hint">遇到串流问题时，先在「设置 → 串流日志」开启「串流日志采集」。复现问题后，导出对应的日志并作为邮件附件发送。</string>
+    <string name="about_feedback_open_logs">查看和导出日志</string>
+</resources>

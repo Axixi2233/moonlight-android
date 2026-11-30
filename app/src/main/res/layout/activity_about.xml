@@ -104,59 +104,72 @@
                     android:textColor="@android:color/white"
                     android:textSize="10sp"/>
 
-                <LinearLayout
-                    android:layout_marginTop="3dp"
+                <TextView
+                    android:id="@+id/iv_help"
+                    style="@style/AboutActionLink"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:onClick="onClick"
+                    android:text="@string/about_help"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:orientation="horizontal">
 
                     <TextView
-                        android:onClick="onClick"
-                        android:id="@+id/iv_help"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/about_help"
-                        android:textStyle="bold"
-                        android:padding="4dp"
-                        android:visibility="gone"
-                        android:textColor="@android:color/white"
-                        android:textSize="9sp"/>
-
-                    <TextView
-                        android:onClick="onClick"
                         android:id="@+id/iv_res"
+                        style="@style/AboutActionLink"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/about_get_res"
-                        android:textStyle="bold"
-                        android:layout_marginStart="4dp"
-                        android:padding="4dp"
-                        android:textColor="@android:color/white"
-                        android:textSize="9sp"/>
+                        android:nextFocusDown="@id/iv_get"
+                        android:nextFocusForward="@id/tv_about_feedback"
+                        android:nextFocusRight="@id/tv_about_feedback"
+                        android:onClick="onClick"
+                        android:text="@string/about_get_res" />
 
                     <TextView
-                        android:onClick="onClick"
-                        android:id="@+id/iv_get"
+                        android:id="@+id/tv_about_feedback"
+                        style="@style/AboutActionLink"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/about_update_tx"
-                        android:textStyle="bold"
                         android:layout_marginStart="4dp"
-                        android:padding="4dp"
-                        android:textColor="@android:color/white"
-                        android:textSize="9sp"/>
+                        android:nextFocusDown="@id/tv_version_history"
+                        android:nextFocusForward="@id/iv_get"
+                        android:nextFocusLeft="@id/iv_res"
+                        android:onClick="onClick"
+                        android:text="@string/about_feedback_link" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/iv_get"
+                        style="@style/AboutActionLink"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:nextFocusForward="@id/tv_version_history"
+                        android:nextFocusRight="@id/tv_version_history"
+                        android:nextFocusUp="@id/iv_res"
+                        android:onClick="onClick"
+                        android:text="@string/about_update_tx" />
 
                     <TextView
                         android:id="@+id/tv_version_history"
+                        style="@style/AboutActionLink"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
+                        android:nextFocusLeft="@id/iv_get"
+                        android:nextFocusUp="@id/tv_about_feedback"
                         android:onClick="onClick"
-                        android:padding="4dp"
-                        android:text="@string/about_version_history"
-                        android:textColor="@android:color/white"
-                        android:textSize="9sp"
-                        android:textStyle="bold" />
-
+                        android:text="@string/about_version_history" />
                 </LinearLayout>
 
 
@@ -207,49 +220,6 @@
 
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/lv_sunshine"
-                android:layout_marginLeft="15dp"
-                android:layout_marginRight="15dp"
-                android:layout_marginBottom="15dp"
-                android:background="@drawable/axi_gameplay_gamepad_item_bg"
-                android:orientation="horizontal"
-                android:padding="12dp"
-                android:onClick="onClick"
-                android:gravity="center_vertical"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <ImageView
-                    android:layout_marginLeft="10dp"
-                    android:src="@mipmap/ic_sunshine"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"/>
-
-                <LinearLayout
-                    android:layout_marginLeft="12dp"
-                    android:orientation="vertical"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Sunshine·阿西西"
-                        android:textStyle="bold"
-                        android:textColor="@android:color/white"
-                        android:textSize="13sp"/>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="搭配月光支持虚拟显示器、麦克风、DS5虚拟手柄等功能"
-                        android:textColor="@android:color/white"
-                        android:textSize="10sp"/>
-
-                </LinearLayout>
-
-            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/lv_starcore"
@@ -287,7 +257,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Mac被控端应用，搭配月光实现macOS端串流。"
+                        android:text="适用于 Windows、macOS 和 Android 的串流主机。搭配月光／星光·阿西西，可使用麦克风回传、USB/IP 外设共享、远程游玩、文件传输和剪贴板同步等扩展功能。具体功能因主机平台和版本而异。"
                         android:textColor="@android:color/white"
                         android:textSize="10sp"/>
 
