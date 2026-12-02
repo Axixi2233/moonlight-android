@@ -6,6 +6,7 @@ import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.audio.AndroidAudioRenderer;
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.KeyboardTranslator;
+import com.limelight.binding.input.MouseMiddleButtonState;
 import com.limelight.binding.input.StylusInputRouter;
 import com.limelight.binding.input.TouchpadRotation;
 import com.limelight.binding.input.haptics.OptionalPcmHapticsLoader;
@@ -213,6 +214,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private int lastButtonState = 0;
+    private final MouseMiddleButtonState mouseMiddleButtonState = new MouseMiddleButtonState();
     private float externalTouchpadScrollRemainderX = 0f;
     private float externalTouchpadScrollRemainderY = 0f;
 
@@ -1880,7 +1882,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus) cancelStylusInput();
+        if (!hasFocus) {
+            cancelStylusInput();
+            cancelMouseMiddleButtonFallback();
+        }
 
         // EXTENSION DEVELOPMENT [EXT-IME-ACCESSORY-BAR] [MODIFIED] BEGIN
         if (imeKeyboardExtensionController != null) {
@@ -2491,7 +2496,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void setInputGrabState(boolean grab) {
-        if (!grab) cancelStylusInput();
+        if (!grab) {
+            cancelStylusInput();
+            cancelMouseMiddleButtonFallback();
+        }
         // Grab/ungrab the mouse cursor
         if (grab) {
             inputCaptureProvider.enableCapture();
@@ -2719,6 +2727,31 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 || device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
+    void logKeyboardEscapeEvent(KeyEvent event, String route) {
+        int keyCode = event.getKeyCode();
+        int scanCode = event.getScanCode();
+        if (streamSessionLogger == null || event.getRepeatCount() != 0
+                || (keyCode != KeyEvent.KEYCODE_ESCAPE && keyCode != KeyEvent.KEYCODE_BACK
+                && scanCode != 1)) {
+            return;
+        }
+        InputDevice device = event.getDevice();
+        int source = event.getSource();
+        if (device == null || device.isVirtual() || source == InputDevice.SOURCE_MOUSE
+                || source == InputDevice.SOURCE_MOUSE_RELATIVE
+                || (!event.isFromSource(InputDevice.SOURCE_KEYBOARD)
+                && !device.supportsSource(InputDevice.SOURCE_KEYBOARD))) {
+            return;
+        }
+        logSessionInfo("INPUT_ESC", "action=" + (event.getAction() == KeyEvent.ACTION_DOWN ? "down" : "up")
+                + " route=" + route + " keyCode=" + KeyEvent.keyCodeToString(keyCode)
+                + " scanCode=" + scanCode + " source=0x" + Integer.toHexString(source)
+                + " vid=" + device.getVendorId() + " pid=" + device.getProductId()
+                + " flags=0x" + Integer.toHexString(event.getFlags())
+                + " modifiers=0x" + Integer.toHexString(event.getMetaState())
+                + " inputGrabbed=" + grabbedInput + " escMenu=" + prefConfig.keyboardEscOpensGameMenu);
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         return handleKeyDown(event) || super.onKeyDown(keyCode, event);
@@ -2726,6 +2759,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyDown(KeyEvent event) {
+        logKeyboardEscapeEvent(event, "received");
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -2753,6 +2787,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         if (isPhysicalKeyboardEscapeMenuEvent(event)) {
             keyboardEscapeMenuPending = true;
+            logKeyboardEscapeEvent(event, "game-menu");
             return true;
         }
 
@@ -2790,6 +2825,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // as UTF-8 text (if it's a printable character).
             short translated = keyboardTranslator.translate(event.getKeyCode(), event.getDeviceId());
             if (translated == 0) {
+                logKeyboardEscapeEvent(event, "unmapped");
                 // Make sure it has a valid Unicode representation and it's not a dead character
                 // (which we don't support). If those are true, we can send it as UTF-8 text.
                 //
@@ -2813,6 +2849,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
             conn.sendKeyboardInput(translated, KeyboardPacket.KEY_DOWN, getModifierState(event),
                     keyboardTranslator.hasNormalizedMapping(event.getKeyCode(), event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+            logKeyboardEscapeEvent(event, "host");
+        } else {
+            logKeyboardEscapeEvent(event, "controller");
         }
 
         return true;
@@ -2825,6 +2864,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyUp(KeyEvent event) {
+        logKeyboardEscapeEvent(event, "received");
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -2851,6 +2891,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE && keyboardEscapeMenuPending) {
             keyboardEscapeMenuPending = false;
+            logKeyboardEscapeEvent(event, "game-menu");
             if (prefConfig.keyboardEscOpensGameMenu && connected) {
                 runOnUiThread(this::showGameMenu);
             }
@@ -2884,6 +2925,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
             short translated = keyboardTranslator.translate(event.getKeyCode(), event.getDeviceId());
             if (translated == 0) {
+                logKeyboardEscapeEvent(event, "unmapped");
                 // If we sent this event as UTF-8 on key down, also report that it was handled
                 // when we get the key up event for it.
                 int unicodeChar = event.getUnicodeChar();
@@ -2892,6 +2934,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
             conn.sendKeyboardInput(translated, KeyboardPacket.KEY_UP, getModifierState(event),
                     keyboardTranslator.hasNormalizedMapping(event.getKeyCode(), event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+            logKeyboardEscapeEvent(event, "host");
+        } else {
+            logKeyboardEscapeEvent(event, "controller");
         }
 
         return true;
@@ -3507,6 +3552,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         return handleMotionEventWithoutStylus(view, event);
     }
 
+    private void cancelMouseMiddleButtonFallback() {
+        if (mouseMiddleButtonState.clearFallback()) {
+            lastButtonState &= ~MotionEvent.BUTTON_TERTIARY;
+            if (connected && (lastButtonState & MotionEvent.BUTTON_STYLUS_SECONDARY) == 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_MIDDLE);
+            }
+        }
+    }
+
     private boolean handleMotionEventWithoutStylus(View view, MotionEvent event) {
         // Pass through mouse/touch/joystick input if we're not grabbing
         if (!grabbedInput) {
@@ -3536,8 +3590,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                                     event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER)) ||
                     eventSource == 12290) // 12290 = Samsung DeX mode desktop mouse
             {
+                // Ignore mouse input if we're not capturing from our input source
+                if (!inputCaptureProvider.isCapturingActive()) {
+                    // We return true here because otherwise the events may end up causing
+                    // Android to synthesize d-pad events.
+                    return true;
+                }
+
+                int action = event.getActionMasked();
+                int actionButton = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                        && (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE)
+                        ? event.getActionButton() : 0;
                 int buttonState = event.getButtonState();
-                int changedButtons = buttonState ^ lastButtonState;
 
                 // The DeX touchpad on the Fold 4 sends proper right click events using BUTTON_SECONDARY,
                 // but doesn't send BUTTON_PRIMARY for a regular click. Instead it sends ACTION_DOWN/UP,
@@ -3554,8 +3618,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         // so be sure to add that bit back into the button state.
                         buttonState |= (lastButtonState & MotionEvent.BUTTON_PRIMARY);
                     }
-
-                    changedButtons = buttonState ^ lastButtonState;
                 }
 
                 // Some external touchpads report a 2-finger tap as a primary action button press
@@ -3563,8 +3625,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // a secondary click so it behaves like a desktop touchpad right-click.
                 if (eventSource == InputDevice.SOURCE_TOUCHPAD &&
                         event.getPointerCount() == 2 &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                        event.getActionButton() == MotionEvent.BUTTON_PRIMARY) {
+                        actionButton == MotionEvent.BUTTON_PRIMARY) {
                     if (event.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS) {
                         buttonState |= MotionEvent.BUTTON_SECONDARY;
                     }
@@ -3576,15 +3637,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     // like a left click in addition to the synthesized right click.
                     buttonState &= ~MotionEvent.BUTTON_PRIMARY;
                     buttonState |= (lastButtonState & MotionEvent.BUTTON_PRIMARY);
-                    changedButtons = buttonState ^ lastButtonState;
                 }
 
-                // Ignore mouse input if we're not capturing from our input source
-                if (!inputCaptureProvider.isCapturingActive()) {
-                    // We return true here because otherwise the events may end up causing
-                    // Android to synthesize d-pad events.
-                    return true;
-                }
+                buttonState = mouseMiddleButtonState.normalize(event.getDeviceId(), action,
+                        actionButton, buttonState);
+                int changedButtons = buttonState ^ lastButtonState;
 
                 // Always update the position before sending any button events. If we're
                 // dealing with a stylus without hover support, our position might be
@@ -3714,8 +3771,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 // Mouse tertiary or stylus secondary is middle click
-                if ((changedButtons & (MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_STYLUS_SECONDARY)) != 0) {
-                    if ((buttonState & (MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_STYLUS_SECONDARY)) != 0) {
+                int middleButtonMask = MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_STYLUS_SECONDARY;
+                boolean middlePressed = (buttonState & middleButtonMask) != 0;
+                if (middlePressed != ((lastButtonState & middleButtonMask) != 0)) {
+                    if (middlePressed) {
                         conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_MIDDLE);
                     }
                     else {

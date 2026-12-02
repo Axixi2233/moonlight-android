@@ -54,6 +54,9 @@ public class KeyboardAccessibilityService extends AccessibilityService {
             if (action == KeyEvent.ACTION_DOWN) {
                 //fix 小米平板esc键按钮映射错误 KEYCODE_BACK=4
                 if(event.getScanCode()==1){
+                    if (keyCode != KeyEvent.KEYCODE_ESCAPE) {
+                        Game.instance.logKeyboardEscapeEvent(event, "accessibility-remap");
+                    }
                     Game.instance.handleKeyDown(remapKeyCode(event, KeyEvent.KEYCODE_ESCAPE));
                     return true;
                 }
@@ -77,6 +80,9 @@ public class KeyboardAccessibilityService extends AccessibilityService {
             } else if (action == KeyEvent.ACTION_UP) {
                 //fix 小米平板esc键按钮映射错误 KEYCODE_BACK=4
                 if(event.getScanCode()==1){
+                    if (keyCode != KeyEvent.KEYCODE_ESCAPE) {
+                        Game.instance.logKeyboardEscapeEvent(event, "accessibility-remap");
+                    }
                     Game.instance.handleKeyUp(remapKeyCode(event, KeyEvent.KEYCODE_ESCAPE));
                     return true;
                 }
