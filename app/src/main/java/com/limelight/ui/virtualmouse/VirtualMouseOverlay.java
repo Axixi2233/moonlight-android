@@ -111,6 +111,7 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
     private float cursorY;
     private float appliedVideoOffsetX;
     private float appliedVideoOffsetY;
+    private float imeVideoOffsetY;
 
     private final Runnable wheelLongPressRunnable = new Runnable() {
         @Override
@@ -211,6 +212,12 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
             getBaseVideoRect();
             controller.resendCurrentAbsolutePosition(baseVideoRect.width(), baseVideoRect.height());
         }
+        invalidate();
+    }
+
+    public void setImeVideoOffsetY(float offsetY) {
+        imeVideoOffsetY = offsetY;
+        updateGeometry();
         invalidate();
     }
 
@@ -658,7 +665,7 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
         applyVideoOffset(offsetX, offsetY);
 
         cursorX = baseCursorX + offsetX;
-        cursorY = baseCursorY + offsetY;
+        cursorY = baseCursorY + offsetY + imeVideoOffsetY;
         layoutExpandedControls();
     }
 

@@ -1,163 +1,48 @@
 package com.limelight.extensions.keyboard;
 
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.view.ViewParent;
-import android.widget.FrameLayout;
+import android.graphics.RectF;
 
-/**
- * EXTENSION DEVELOPMENT [EXT-IME-VIDEO-VIEWPORT] [ADDED]
- *
- * <p>Reserves the area below the IME accessory bar for the system IME and the bar itself. The
- * remote video remains a local rendering concern: stream resolution and decoder surface buffer
- * size are not changed.</p>
- *
- * <p>The controller temporarily updates only the bottom margin and vertical gravity of the video
- * views. Original values are restored when the IME is hidden or the extension is destroyed.</p>
- */
-public final class ImeVideoViewportExtensionController {
-    private static final int UNSET_INSET = -1;
+import com.limelight.ui.video.VideoZoomController;
 
-    private final VideoViewLayoutState systemVideoViewState;
-    private final VideoViewLayoutState processedVideoViewState;
-    private final View layoutRefreshAnchor;
-    private final Runnable layoutChangedCallback;
-    private final View.OnLayoutChangeListener layoutChangeListener;
+/** Keeps the current handset video size and moves it above a docked keyboard. */
+final class ImeVideoViewportExtensionController {
+    private final VideoZoomController videoZoomController;
+    private final Runnable videoOffsetChanged;
+    private final RectF videoRect = new RectF();
 
-    private boolean destroyed;
-    private int appliedBottomInsetPx = UNSET_INSET;
-
-    public ImeVideoViewportExtensionController(View systemVideoView,
-                                               View processedVideoView,
-                                               Runnable layoutChangedCallback) {
-        if (systemVideoView == null) {
-            throw new IllegalArgumentException("systemVideoView must not be null");
-        }
-
-        this.systemVideoViewState = new VideoViewLayoutState(systemVideoView);
-        this.processedVideoViewState = processedVideoView != null
-                && processedVideoView != systemVideoView
-                ? new VideoViewLayoutState(processedVideoView)
-                : null;
-        this.layoutRefreshAnchor = processedVideoView != null
-                ? processedVideoView
-                : systemVideoView;
-        this.layoutChangedCallback = layoutChangedCallback;
-        this.layoutChangeListener = (view, left, top, right, bottom,
-                                     oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (!destroyed && layoutChangedCallback != null
-                    && (left != oldLeft || top != oldTop
-                    || right != oldRight || bottom != oldBottom)) {
-                layoutChangedCallback.run();
-            }
-        };
-        this.layoutRefreshAnchor.addOnLayoutChangeListener(layoutChangeListener);
+    ImeVideoViewportExtensionController(VideoZoomController videoZoomController,
+                                        Runnable videoOffsetChanged) {
+        this.videoZoomController = videoZoomController;
+        this.videoOffsetChanged = videoOffsetChanged;
     }
 
-    /** Returns the host-space area from the accessory bar top through the host bottom. */
-    static int calculateReservedBottomInsetPx(int hostHeightPx, int accessoryBarTopPx) {
-        int safeHostHeight = Math.max(0, hostHeightPx);
-        int safeBarTop = Math.max(0, Math.min(accessoryBarTopPx, safeHostHeight));
-        return safeHostHeight - safeBarTop;
-    }
-
-    public void setReservedBottomInsetPx(int requestedBottomInsetPx) {
-        if (destroyed) {
+    void update(int hostWidth, int hostHeight, int keyboardTop) {
+        if (!videoZoomController.getHandsetVideoRectBeforeImeOffset(videoRect)
+                || videoRect.right <= 0 || videoRect.left >= hostWidth) {
+            clear();
             return;
         }
-
-        int bottomInsetPx = clampToParentHeight(Math.max(0, requestedBottomInsetPx));
-        if (appliedBottomInsetPx == bottomInsetPx) {
-            return;
-        }
-        appliedBottomInsetPx = bottomInsetPx;
-
-        systemVideoViewState.applyBottomInset(bottomInsetPx);
-        if (processedVideoViewState != null) {
-            processedVideoViewState.applyBottomInset(bottomInsetPx);
-        }
+        setOffset(calculateVideoOffset(hostHeight, keyboardTop, videoRect.top, videoRect.bottom));
     }
 
-    public void destroy() {
-        if (destroyed) {
-            return;
+    static float calculateVideoOffset(int hostHeight, int keyboardTop, float videoTop,
+                                      float videoBottom) {
+        float visibleBottom = Math.min(hostHeight, videoBottom);
+        float visibleTop = Math.max(0f, videoTop);
+        float coveredTop = Math.max(0, keyboardTop);
+        if (visibleBottom <= Math.max(visibleTop, coveredTop)) {
+            return 0f;
         }
-        destroyed = true;
-        layoutRefreshAnchor.removeOnLayoutChangeListener(layoutChangeListener);
-        systemVideoViewState.restore();
-        if (processedVideoViewState != null) {
-            processedVideoViewState.restore();
-        }
+        return coveredTop - visibleBottom;
     }
 
-    private int clampToParentHeight(int bottomInsetPx) {
-        ViewParent parent = systemVideoViewState.view.getParent();
-        if (!(parent instanceof View)) {
-            return bottomInsetPx;
-        }
-
-        int parentHeight = ((View) parent).getHeight();
-        if (parentHeight <= 1) {
-            return bottomInsetPx;
-        }
-        return Math.min(bottomInsetPx, parentHeight - 1);
+    void clear() {
+        setOffset(0f);
     }
 
-    private static final class VideoViewLayoutState {
-        private final View view;
-        private final int originalBottomMargin;
-        private final int originalGravity;
-        private final boolean supportedLayoutParams;
-
-        VideoViewLayoutState(View view) {
-            this.view = view;
-            ViewGroup.LayoutParams rawLayoutParams = view.getLayoutParams();
-            if (rawLayoutParams instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams layoutParams =
-                        (FrameLayout.LayoutParams) rawLayoutParams;
-                originalBottomMargin = layoutParams.bottomMargin;
-                originalGravity = layoutParams.gravity;
-                supportedLayoutParams = true;
-            }
-            else {
-                originalBottomMargin = 0;
-                originalGravity = Gravity.NO_GRAVITY;
-                supportedLayoutParams = false;
-            }
-        }
-
-        void applyBottomInset(int bottomInsetPx) {
-            if (!supportedLayoutParams) {
-                return;
-            }
-
-            FrameLayout.LayoutParams layoutParams =
-                    (FrameLayout.LayoutParams) view.getLayoutParams();
-            int desiredBottomMargin = originalBottomMargin + bottomInsetPx;
-            int desiredGravity = bottomInsetPx == 0
-                    ? originalGravity
-                    : withBottomGravity(originalGravity);
-            if (layoutParams.bottomMargin == desiredBottomMargin
-                    && layoutParams.gravity == desiredGravity) {
-                return;
-            }
-
-            layoutParams.bottomMargin = desiredBottomMargin;
-            layoutParams.gravity = desiredGravity;
-            view.setLayoutParams(layoutParams);
-        }
-
-        void restore() {
-            applyBottomInset(0);
-        }
-
-        private static int withBottomGravity(int gravity) {
-            int resolvedGravity = gravity;
-            if (resolvedGravity == -1 || resolvedGravity == Gravity.NO_GRAVITY) {
-                resolvedGravity = Gravity.CENTER;
-            }
-            return (resolvedGravity & ~Gravity.VERTICAL_GRAVITY_MASK) | Gravity.BOTTOM;
+    private void setOffset(float offset) {
+        if (videoZoomController.setImeOffsetY(offset)) {
+            videoOffsetChanged.run();
         }
     }
 }

@@ -21,17 +21,25 @@ public final class VideoZoomController {
     private final RectF baseVideoRect = new RectF();
     private final int[] coordinateLocation = new int[2];
     private final int[] videoLocation = new int[2];
+    private final View.OnLayoutChangeListener videoLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) {
+                    refreshAfterHostSizeChanged();
+                }
+            };
 
     private float scale = MIN_SCALE;
     private float panX;
     private float panY;
     private float externalOffsetX;
     private float externalOffsetY;
+    private float imeOffsetY;
 
     public VideoZoomController(View coordinateView, View systemVideoView, View processedVideoView) {
         this.coordinateView = coordinateView;
         this.systemVideoView = systemVideoView;
         this.processedVideoView = processedVideoView;
+        getActiveVideoView().addOnLayoutChangeListener(videoLayoutListener);
         applyTransform();
     }
 
@@ -39,10 +47,10 @@ public final class VideoZoomController {
         return scale;
     }
 
-    public boolean isAtRest() {
-        return Math.abs(scale - MIN_SCALE) < SCALE_EPSILON
-                && Math.abs(panX) < 0.5f
-                && Math.abs(panY) < 0.5f;
+    public boolean hasVideoTransform() {
+        return Math.abs(scale - MIN_SCALE) >= SCALE_EPSILON
+                || Math.abs(panX + externalOffsetX) >= 0.5f
+                || Math.abs(panY + getPresentationOffsetY()) >= 0.5f;
     }
 
     public void scaleBy(float scaleFactor, float focusX, float focusY) {
@@ -59,9 +67,9 @@ public final class VideoZoomController {
 
         // Preserve the content point currently under the gesture focus.
         float contentX = (focusX - baseVideoRect.left - panX - externalOffsetX) / oldScale;
-        float contentY = (focusY - baseVideoRect.top - panY - externalOffsetY) / oldScale;
+        float contentY = (focusY - baseVideoRect.top - panY - getPresentationOffsetY()) / oldScale;
         panX = focusX - baseVideoRect.left - externalOffsetX - contentX * newScale;
-        panY = focusY - baseVideoRect.top - externalOffsetY - contentY * newScale;
+        panY = focusY - baseVideoRect.top - getPresentationOffsetY() - contentY * newScale;
         scale = newScale;
 
         clampPanToVideoBounds();
@@ -97,6 +105,31 @@ public final class VideoZoomController {
         applyTransform();
     }
 
+    public boolean setImeOffsetY(float offsetY) {
+        if (Math.abs(imeOffsetY - offsetY) < 0.5f) {
+            return false;
+        }
+        imeOffsetY = offsetY;
+        applyTransform();
+        return true;
+    }
+
+    public float getImeOffsetY() {
+        return imeOffsetY;
+    }
+
+    public boolean getHandsetVideoRectBeforeImeOffset(RectF outRect) {
+        View videoView = getActiveVideoView();
+        if (videoView == null || videoView.getParent() != coordinateView || !updateBaseVideoRect()) {
+            return false;
+        }
+        float left = baseVideoRect.left + panX + externalOffsetX;
+        float top = baseVideoRect.top + panY + externalOffsetY;
+        outRect.set(left, top, left + baseVideoRect.width() * scale,
+                top + baseVideoRect.height() * scale);
+        return true;
+    }
+
     public void refreshAfterHostSizeChanged() {
         if (!updateBaseVideoRect()) {
             return;
@@ -124,7 +157,7 @@ public final class VideoZoomController {
         }
 
         float localX = (x - baseVideoRect.left - panX - externalOffsetX) / scale;
-        float localY = (y - baseVideoRect.top - panY - externalOffsetY) / scale;
+        float localY = (y - baseVideoRect.top - panY - getPresentationOffsetY()) / scale;
         if (localX < 0f || localY < 0f
                 || localX > baseVideoRect.width() || localY > baseVideoRect.height()) {
             return false;
@@ -147,17 +180,19 @@ public final class VideoZoomController {
                 baseVideoRect.left + clamp(normalizedX, 0f, 1f) * baseVideoRect.width() * scale
                         + panX + externalOffsetX,
                 baseVideoRect.top + clamp(normalizedY, 0f, 1f) * baseVideoRect.height() * scale
-                        + panY + externalOffsetY);
+                        + panY + getPresentationOffsetY());
         return true;
     }
     // EXTENSION DEVELOPMENT [EXT-TOUCHPAD-MULTI-GESTURE] [MODIFIED] END
 
     public void destroy() {
+        getActiveVideoView().removeOnLayoutChangeListener(videoLayoutListener);
         scale = MIN_SCALE;
         panX = 0f;
         panY = 0f;
         externalOffsetX = 0f;
         externalOffsetY = 0f;
+        imeOffsetY = 0f;
         applyTransform();
     }
 
@@ -202,6 +237,10 @@ public final class VideoZoomController {
         return processedVideoView != null ? processedVideoView : systemVideoView;
     }
 
+    private float getPresentationOffsetY() {
+        return externalOffsetY + imeOffsetY;
+    }
+
     private void applyTransform() {
         applyTransform(systemVideoView);
         if (processedVideoView != null && processedVideoView != systemVideoView) {
@@ -218,7 +257,8 @@ public final class VideoZoomController {
         view.setScaleX(scale);
         view.setScaleY(scale);
         view.setTranslationX(panX + externalOffsetX);
-        view.setTranslationY(panY + externalOffsetY);
+        view.setTranslationY(panY + externalOffsetY
+                + (view.getParent() == coordinateView ? imeOffsetY : 0f));
     }
 
     private static float clamp(float value, float minimum, float maximum) {

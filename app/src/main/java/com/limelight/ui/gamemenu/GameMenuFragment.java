@@ -312,7 +312,7 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
         if(v.getId()==R.id.btn_soft_keyboard){
             dismiss();
             if(game!=null){
-                toggleKeyboard();
+                game.showKeyboard();
             }
             return;
         }
@@ -593,14 +593,6 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
     /** Restore the menu selection when leaving the file transfer panel. */
     void focusFileTransferItem() {
         if (getView() != null) getView().findViewById(R.id.bt_file_transfer).requestFocus();
-    }
-
-    private void toggleKeyboard(){
-        if (!game.hasWindowFocus()) {
-            new Handler().postDelayed(() -> toggleKeyboard(),10);
-            return;
-        }
-        game.toggleKeyboard();
     }
 
     public void setGame(Game game) {

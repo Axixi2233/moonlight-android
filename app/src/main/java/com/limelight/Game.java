@@ -151,7 +151,6 @@ import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -430,6 +429,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean restartMicAfterBackground;
     private PowerManager.WakeLock backgroundStreamWakeLock;
     private final Handler backgroundReconnectHandler = new Handler(Looper.getMainLooper());
+    private final Runnable restoreBackgroundInput = this::restoreBackgroundInputIfReady;
     private final Handler sessionTelemetryHandler = new Handler(Looper.getMainLooper());
     private final Runnable sessionTelemetryRunnable = new Runnable() {
         @Override
@@ -1093,15 +1093,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 this,
                 (FrameLayout) rootView,
                 (keyCode, down) -> keyboardEvent(down, (short) keyCode),
-                // EXTENSION DEVELOPMENT [EXT-IME-VIDEO-VIEWPORT] [MODIFIED] BEGIN
-                streamView,
-                fsrView,
-                () -> {
-                    if (videoZoomController != null) {
-                        videoZoomController.refreshAfterHostSizeChanged();
-                    }
-                }
-                // EXTENSION DEVELOPMENT [EXT-IME-VIDEO-VIEWPORT] [MODIFIED] END
+                videoZoomController,
+                () -> virtualMouseOverlay.setImeVideoOffsetY(videoZoomController.getImeOffsetY())
         );
         // EXTENSION DEVELOPMENT [EXT-IME-ACCESSORY-BAR] [MODIFIED] END
 
@@ -1890,8 +1883,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (!hasFocus) cancelStylusInput();
 
         // EXTENSION DEVELOPMENT [EXT-IME-ACCESSORY-BAR] [MODIFIED] BEGIN
-        if (!hasFocus && imeKeyboardExtensionController != null) {
-            imeKeyboardExtensionController.releasePressedKeys();
+        if (imeKeyboardExtensionController != null) {
+            imeKeyboardExtensionController.onWindowFocusChanged(hasFocus);
         }
         // EXTENSION DEVELOPMENT [EXT-IME-ACCESSORY-BAR] [MODIFIED] END
 
@@ -1909,6 +1902,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             setVideoZoomInputSuppressed(!hasFocus);
         }
         if (hasFocus) {
+            scheduleBackgroundInputRestore();
             revealDsTouchpadAndScheduleAutoHide();
         }
         else {
@@ -2332,7 +2326,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             fsrViewLifecyclePaused = false;
         }
 
-        resumeRetainedStreamIfReady();
+        if (streamSessionBackgrounded) {
+            resumeRetainedStreamIfReady();
+        } else {
+            scheduleBackgroundInputRestore();
+        }
         maybeStartBackgroundReconnect();
     }
 
@@ -2340,6 +2338,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     protected void onPause() {
         cancelStylusInput();
         activityResumed = false;
+        if (imeKeyboardExtensionController != null) {
+            imeKeyboardExtensionController.cancelKeyboardShow();
+        }
         cancelDsTouchpadDrag();
         releaseDsTouchpadInput();
 
@@ -2375,6 +2376,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     protected void onStop() {
         super.onStop();
+
+        if (imeKeyboardExtensionController != null) {
+            imeKeyboardExtensionController.clearVideoOffset();
+        }
 
         if (virtualMouseOverlay != null) {
             virtualMouseOverlay.setInputSuppressed(true);
@@ -2928,9 +2933,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void toggleKeyboard() {
-        LimeLog.info("Toggling keyboard overlay");
-        InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        inputManager.toggleSoftInput(0, 0);
+        if (imeKeyboardExtensionController != null) {
+            imeKeyboardExtensionController.toggleKeyboard();
+        }
+    }
+
+    public void showKeyboard() {
+        if (imeKeyboardExtensionController != null) {
+            imeKeyboardExtensionController.showKeyboard();
+        }
     }
 
     private byte getLiTouchTypeFromEvent(MotionEvent event) {
@@ -3040,7 +3051,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private boolean mapPointThroughVideoZoom(View sourceView, float x, float y, PointF outPoint) {
         if (sourceView == null || sourceView == streamView || videoZoomController == null
-                || videoZoomController.isAtRest()) {
+                || !videoZoomController.hasVideoTransform()) {
             return false;
         }
         return videoZoomController.mapPointToNormalizedVideo(x, y, outPoint);
@@ -5880,8 +5891,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             audioRenderer.setBackgrounded(true);
         }
 
-        restoreInputGrabAfterBackground = grabbedInput;
         if (grabbedInput) {
+            restoreInputGrabAfterBackground = true;
             setInputGrabState(false);
         }
         if (controllerHandler != null) {
@@ -5941,16 +5952,25 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         releaseBackgroundStreamWakeLock();
         logSessionInfo("LIFECYCLE", "渲染表面已恢复，继续原串流会话");
 
-        if (restoreInputGrabAfterBackground) {
-            restoreInputGrabAfterBackground = false;
-            streamView.postDelayed(() -> {
-                if (activityResumed && connected && !streamSessionBackgrounded && hasWindowFocus()) {
-                    setInputGrabState(true);
-                }
-            }, 150);
-        }
-
+        scheduleBackgroundInputRestore();
         restartMicAfterBackgroundIfNeeded();
+    }
+
+    private void scheduleBackgroundInputRestore() {
+        if (restoreInputGrabAfterBackground) {
+            backgroundReconnectHandler.removeCallbacks(restoreBackgroundInput);
+            backgroundReconnectHandler.postDelayed(restoreBackgroundInput, 150);
+        }
+    }
+
+    private void restoreBackgroundInputIfReady() {
+        // Keep the restore pending if the window has not regained focus yet.
+        if (restoreInputGrabAfterBackground && activityResumed && connected &&
+                !streamSessionBackgrounded && !isFinishing() && hasWindowFocus()) {
+            setInputGrabState(true);
+            restoreInputGrabAfterBackground = false;
+            logSessionInfo("LIFECYCLE", "串流页面恢复焦点，已恢复输入");
+        }
     }
 
     private void restartMicAfterBackgroundIfNeeded() {
@@ -6255,6 +6275,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (controllerHandler != null) {
             controllerHandler.setGameMenuVisible(true);
         }
+        if (imeKeyboardExtensionController != null) {
+            imeKeyboardExtensionController.cancelKeyboardShow();
+        }
         dialogGameMenu=new GameMenuFragment();
         dialogGameMenu.setWidth(UiHelper.dpToPx(this,364));
         dialogGameMenu.setConn(conn);
@@ -6440,6 +6463,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         activeExternalDisplayId = display.getDisplayId();
         logSessionInfo("DISPLAY", "渲染画面正在迁移到外接显示器：" + describeDisplay(display));
 
+        if (imeKeyboardExtensionController != null) {
+            imeKeyboardExtensionController.clearVideoOffset();
+        }
         configureExternalRenderView(renderView, display, newPresentation);
         ViewParent parent = renderView.getParent();
         if (parent instanceof ViewGroup) {

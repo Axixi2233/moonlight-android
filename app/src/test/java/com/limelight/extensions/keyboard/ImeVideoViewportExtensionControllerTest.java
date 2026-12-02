@@ -4,30 +4,34 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 
-/**
- * EXTENSION DEVELOPMENT [EXT-IME-VIDEO-VIEWPORT] [ADDED]
- * Coverage for host-space viewport inset calculations.
- */
 public class ImeVideoViewportExtensionControllerTest {
     @Test
-    public void resizedWindowReservesOnlyAccessoryBarArea() {
-        assertEquals(84, ImeVideoViewportExtensionController
-                .calculateReservedBottomInsetPx(500, 416));
+    public void raisesOnlyTheCoveredPartOfTheVideo() {
+        assertOffset(-57, 844, 475, 313, 532);
+        assertOffset(-92, 844, 440, 313, 532);
     }
 
     @Test
-    public void fullscreenWindowReservesImeAndAccessoryBarArea() {
-        assertEquals(484, ImeVideoViewportExtensionController
-                .calculateReservedBottomInsetPx(900, 416));
+    public void keepsUncoveredVideoInPlace() {
+        assertOffset(0, 844, 475, 24, 243);
+        assertOffset(0, 844, 475, 225, 475);
+        assertOffset(0, 844, 844, 313, 532);
     }
 
     @Test
-    public void accessoryBarTopIsClampedToHostBounds() {
-        assertEquals(500, ImeVideoViewportExtensionController
-                .calculateReservedBottomInsetPx(500, -20));
-        assertEquals(0, ImeVideoViewportExtensionController
-                .calculateReservedBottomInsetPx(500, 700));
-        assertEquals(0, ImeVideoViewportExtensionController
-                .calculateReservedBottomInsetPx(-1, 10));
+    public void usesVisiblePartOfZoomedLandscapeVideo() {
+        assertOffset(-280, 390, 110, -60, 450);
+        assertOffset(0, 390, 110, 400, 450);
+    }
+
+    @Test
+    public void accountsForAccessoryWithoutCountingAlreadyResizedArea() {
+        assertOffset(-84, 500, 416, 0, 500);
+    }
+
+    private static void assertOffset(float expected, int hostHeight, int keyboardTop,
+                                     float videoTop, float videoBottom) {
+        assertEquals(expected, ImeVideoViewportExtensionController
+                .calculateVideoOffset(hostHeight, keyboardTop, videoTop, videoBottom), 0f);
     }
 }
