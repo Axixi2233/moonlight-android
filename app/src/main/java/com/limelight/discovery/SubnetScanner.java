@@ -1,7 +1,6 @@
 package com.limelight.discovery;
 
 import com.limelight.LimeLog;
-import com.limelight.nvstream.http.ComputerDetails;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -17,6 +16,8 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** mDNS 跨不了路由，所以逐个请求 /serverinfo；不需要配对证书。 */
 public final class SubnetScanner {
@@ -30,8 +31,29 @@ public final class SubnetScanner {
     private static final int CONNECT_TIMEOUT_MS = 350;
     private static final int READ_TIMEOUT_MS = 700;
     private static final int MAX_RESPONSE_BYTES = 8192;
-    private static final String SERVERINFO_MARKER = "<hostname>";
 
+    private static final Pattern HOSTNAME = Pattern.compile("<hostname>(.*?)</hostname>");
+    private static final Pattern UNIQUE_ID = Pattern.compile("<uniqueid>(.*?)</uniqueid>");
+
+    // 100.64.0.0/10（Tailscale）当备用路由，排在局域网地址之后
+    private static final long TAILSCALE_PREFIX = (100L << 24) | (64L << 16);
+
+    /** 一台应答了 /serverinfo 的主机。 */
+    public static final class Probe {
+        public final String address;
+        public final int port;
+        public final String hostname;
+        public final String uuid;
+
+        Probe(String address, int port, String hostname, String uuid) {
+            this.address = address;
+            this.port = port;
+            this.hostname = hostname;
+            this.uuid = uuid;
+        }
+    }
+
+    /** 把 "172.20.80.16/28, 172.20.81.23" 这样的配置展开成具体地址，非法片段跳过。 */
     public static List<String> resolveTargets(String raw) {
         Set<String> addresses = new LinkedHashSet<>();
         if (raw == null) {
@@ -58,8 +80,8 @@ public final class SubnetScanner {
         return new ArrayList<>(addresses);
     }
 
-    public static List<ComputerDetails.AddressTuple> scan(List<String> targets) {
-        final List<ComputerDetails.AddressTuple> found = Collections.synchronizedList(new ArrayList<>());
+    public static List<Probe> scan(List<String> targets) {
+        final List<Probe> found = Collections.synchronizedList(new ArrayList<Probe>());
         if (targets == null || targets.isEmpty()) {
             return found;
         }
@@ -67,8 +89,9 @@ public final class SubnetScanner {
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(THREAD_COUNT, targets.size()));
         for (final String ip : targets) {
             pool.execute(() -> {
-                if (probe(ip)) {
-                    found.add(new ComputerDetails.AddressTuple(ip, NVHTTP_PORT));
+                Probe probe = probe(ip);
+                if (probe != null) {
+                    found.add(probe);
                 }
             });
         }
@@ -86,17 +109,28 @@ public final class SubnetScanner {
         }
 
         synchronized (found) {
-            Collections.sort(found, new Comparator<ComputerDetails.AddressTuple>() {
-                @Override
-                public int compare(ComputerDetails.AddressTuple left, ComputerDetails.AddressTuple right) {
-                    return Long.compare(parseIpv4(left.address), parseIpv4(right.address));
-                }
-            });
+            Collections.sort(found, PROBE_ORDER);
             return new ArrayList<>(found);
         }
     }
 
-    private static boolean probe(String ip) {
+    private static final Comparator<Probe> PROBE_ORDER = new Comparator<Probe>() {
+        @Override
+        public int compare(Probe left, Probe right) {
+            boolean leftFallback = isTailscaleRange(left.address);
+            boolean rightFallback = isTailscaleRange(right.address);
+            if (leftFallback != rightFallback) {
+                return leftFallback ? 1 : -1;
+            }
+            return Long.compare(parseIpv4(left.address), parseIpv4(right.address));
+        }
+    };
+
+    private static boolean isTailscaleRange(String address) {
+        return (parseIpv4(address) & 0xFFC00000L) == TAILSCALE_PREFIX;
+    }
+
+    private static Probe probe(String ip) {
         HttpURLConnection connection = null;
         try {
             URL url = new URL("http://" + ip + ":" + NVHTTP_PORT + "/serverinfo");
@@ -107,12 +141,20 @@ public final class SubnetScanner {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/xml");
             if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                return false;
+                return null;
             }
             String body = readLimited(connection.getInputStream());
-            return body != null && body.contains(SERVERINFO_MARKER);
+            if (body == null) {
+                return null;
+            }
+            Matcher hostname = HOSTNAME.matcher(body);
+            if (!hostname.find()) {
+                return null;
+            }
+            Matcher uniqueId = UNIQUE_ID.matcher(body);
+            return new Probe(ip, NVHTTP_PORT, hostname.group(1), uniqueId.find() ? uniqueId.group(1) : null);
         } catch (IOException e) {
-            return false;
+            return null;
         } finally {
             if (connection != null) {
                 connection.disconnect();

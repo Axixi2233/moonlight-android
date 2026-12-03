@@ -555,13 +555,15 @@ public class ComputerManagerService extends Service {
         remaining.incrementAndGet();
         new Thread(() -> {
             try {
-                List<ComputerDetails.AddressTuple> found = SubnetScanner.scan(targets);
+                List<SubnetScanner.Probe> found = SubnetScanner.scan(targets);
                 LimeLog.info("Subnet scan probed " + targets.size() + " address(es), found " + found.size());
-                for (ComputerDetails.AddressTuple address : found) {
+                for (SubnetScanner.Probe probe : found) {
                     if (Thread.currentThread().isInterrupted()) {
                         break;
                     }
-                    if (isAddressAlreadyKnown(address)) {
+                    ComputerDetails.AddressTuple address =
+                            new ComputerDetails.AddressTuple(probe.address, probe.port);
+                    if (isAddressAlreadyKnown(address) || rememberKnownHost(probe, address)) {
                         continue;
                     }
                     ComputerDetails details = new ComputerDetails();
@@ -584,9 +586,38 @@ public class ComputerManagerService extends Service {
                         || address.equals(tuple.computer.activeAddress)) {
                     return true;
                 }
+                for (ComputerDetails.AddressTuple saved : tuple.computer.getManualAddressHistory()) {
+                    if (address.equals(saved)) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
+    }
+
+    // 同一台主机的另一条路由：只登记地址，让地址选择器里能切换
+    private boolean rememberKnownHost(SubnetScanner.Probe probe, ComputerDetails.AddressTuple address) {
+        if (probe.uuid == null) {
+            return false;
+        }
+        ComputerDetails known = null;
+        synchronized (pollingTuples) {
+            for (PollingTuple tuple : pollingTuples) {
+                if (probe.uuid.equals(tuple.computer.uuid)) {
+                    known = tuple.computer;
+                    break;
+                }
+            }
+        }
+        if (known == null) {
+            return false;
+        }
+        known.rememberManualAddress(address);
+        if (listener != null) {
+            listener.notifyComputerUpdated(known);
+        }
+        return true;
     }
 
     private void addTuple(ComputerDetails details) {
