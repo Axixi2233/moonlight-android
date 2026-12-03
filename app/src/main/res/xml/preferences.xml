@@ -713,6 +713,20 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="主机发现"
+        android:key="category_axixi_discovery">
+
+        <EditTextPreference
+            android:key="host_discovery_subnets"
+            android:defaultValue=""
+            android:singleLine="true"
+            android:dialogTitle="设置扫描目标网段"
+            android:dialogMessage="只在点击右上角刷新按钮时触发，不会后台持续扫描。\n支持 CIDR 或单个 IP，多个用逗号分隔，例如：172.20.80.16/28, 10.160.32.0/24\n仅支持 IPv4；合计上限 1024 个地址，超出部分忽略。1024 个全都不通的最坏情况约 7 秒。"
+            android:summary="仅在点右上角刷新时扫描；填 CIDR 或 IP，多个用逗号分隔"
+            android:title="跨子网扫描目标" />
+
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="主屏幕设置"
         android:key="category_axixi_screen">
 

@@ -16,6 +16,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import com.limelight.LimeLog;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.discovery.DiscoveryService;
+import com.limelight.discovery.SubnetScanner;
+import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
@@ -225,13 +227,13 @@ public class ComputerManagerService extends Service {
     public class ComputerManagerBinder extends Binder {
         /** Queue one fresh poll per host, without interrupting in-flight network requests. */
         public void refreshComputers(Runnable onComplete) {
+            AtomicInteger remaining = new AtomicInteger(1);
+            Runnable completed = () -> {
+                if (remaining.decrementAndGet() == 0) {
+                    onComplete.run();
+                }
+            };
             synchronized (pollingTuples) {
-                AtomicInteger remaining = new AtomicInteger(1);
-                Runnable completed = () -> {
-                    if (remaining.decrementAndGet() == 0) {
-                        onComplete.run();
-                    }
-                };
                 for (PollingTuple tuple : pollingTuples) {
                     if (pollingActive && tuple.thread != null) {
                         remaining.incrementAndGet();
@@ -241,8 +243,9 @@ public class ComputerManagerService extends Service {
                         }
                     }
                 }
-                completed.run();
             }
+            startSubnetScan(remaining, completed);
+            completed.run();
         }
 
         /** Must run off the UI thread. A failed probe leaves the existing policy intact. */
@@ -539,6 +542,51 @@ public class ComputerManagerService extends Service {
                 e.printStackTrace();
             }
         };
+    }
+
+    // mDNS 只在本地链路可见，跨子网只能逐个探测
+    private void startSubnetScan(AtomicInteger remaining, Runnable completed) {
+        List<String> targets = SubnetScanner.resolveTargets(
+                PreferenceConfiguration.getHostDiscoverySubnets(this));
+        if (targets.isEmpty()) {
+            return;
+        }
+
+        remaining.incrementAndGet();
+        new Thread(() -> {
+            try {
+                List<ComputerDetails.AddressTuple> found = SubnetScanner.scan(targets);
+                LimeLog.info("Subnet scan probed " + targets.size() + " address(es), found " + found.size());
+                for (ComputerDetails.AddressTuple address : found) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        break;
+                    }
+                    if (isAddressAlreadyKnown(address)) {
+                        continue;
+                    }
+                    ComputerDetails details = new ComputerDetails();
+                    details.localAddress = address;
+                    addComputerBlocking(details);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                completed.run();
+            }
+        }, "Subnet discovery").start();
+    }
+
+    private boolean isAddressAlreadyKnown(ComputerDetails.AddressTuple address) {
+        synchronized (pollingTuples) {
+            for (PollingTuple tuple : pollingTuples) {
+                if (address.equals(tuple.computer.localAddress)
+                        || address.equals(tuple.computer.manualAddress)
+                        || address.equals(tuple.computer.activeAddress)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void addTuple(ComputerDetails details) {
