@@ -657,6 +657,11 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
         if (activeAddress.equals(details.remoteAddress)) {
             return R.string.home_host_connection_remote;
         }
+        for (ComputerDetails.AddressTuple saved : details.getManualAddressHistory()) {
+            if (saved.equals(activeAddress)) {
+                return R.string.home_host_connection_saved;
+            }
+        }
         return R.string.home_host_connection_unknown;
     }
 

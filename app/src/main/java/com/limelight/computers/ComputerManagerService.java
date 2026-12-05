@@ -6,6 +6,7 @@ import java.io.StringReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -53,6 +54,8 @@ public class ComputerManagerService extends Service {
     private static final int INITIAL_POLL_TRIES = 2;
     private static final int EMPTY_LIST_THRESHOLD = 3;
     private static final int POLL_DATA_TTL_MS = 30000;
+    // 离线主机每次轮询最多再探几条扫网段记下的历史路由
+    private static final int SAVED_ROUTE_POLL_LIMIT = 4;
 
     private final ComputerManagerBinder binder = new ComputerManagerBinder();
 
@@ -881,9 +884,24 @@ public class ComputerManagerService extends Service {
 
         // These must be started in order of precedence for the deduplication algorithm
         // to result in the correct behavior.
+        List<ParallelPollTuple> candidates = new ArrayList<>();
+        candidates.add(localInfo);
+        candidates.add(activeInfo);
+        candidates.add(manualInfo);
+        candidates.add(remoteInfo);
+        candidates.add(ipv6Info);
+        // 主机离线时才补探扫网段记下的历史路由
+        if (details.state != ComputerDetails.State.ONLINE) {
+            List<ComputerDetails.AddressTuple> savedRoutes = details.getManualAddressHistory();
+            // 新记下的路由更可能还能用
+            for (int i = Math.max(0, savedRoutes.size() - SAVED_ROUTE_POLL_LIMIT);
+                 i < savedRoutes.size(); i++) {
+                candidates.add(new ParallelPollTuple(savedRoutes.get(i), details));
+            }
+        }
+
         HashSet<ComputerDetails.AddressTuple> uniqueAddresses = new HashSet<>();
         Object completionEvent = new Object();
-        ParallelPollTuple[] candidates = {localInfo, activeInfo, manualInfo, remoteInfo, ipv6Info};
         long localPreferenceDeadline = SystemClock.elapsedRealtime() + 300;
         synchronized (completionEvent) {
             for (ParallelPollTuple candidate : candidates) {
@@ -949,13 +967,15 @@ public class ComputerManagerService extends Service {
     private boolean pollComputer(ComputerDetails details) throws InterruptedException {
         // Poll all addresses in parallel to speed up the process
         LimeLog.info("Starting parallel poll for "+details.name+" ("+details.localAddress +", "+details.remoteAddress +", "+details.manualAddress+", "+details.ipv6Address+")");
-        ComputerDetails polledDetails;
+        ComputerDetails polledDetails = null;
         if (details.preferredAddress != null) {
             polledDetails = tryPollIp(details, details.preferredAddress);
             if (polledDetails != null) {
                 polledDetails.activeAddress = ComputerDetails.copyAddress(details.preferredAddress);
             }
-        } else {
+        }
+        if (polledDetails == null) {
+            // 固定地址不通就别死守它，其它路由还能连
             polledDetails = parallelPollPc(details);
         }
         LimeLog.info("Parallel poll for "+details.name+" returned address: "+
