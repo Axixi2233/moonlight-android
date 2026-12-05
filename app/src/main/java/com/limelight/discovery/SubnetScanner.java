@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,11 +24,9 @@ import java.util.regex.Pattern;
 public final class SubnetScanner {
     public static final int NVHTTP_PORT = 47989;
 
-    // 防误填 /16 把整个校园网扫一遍
-    public static final int MAX_ADDRESSES = 1024;
+    public static final int MAX_ADDRESSES = 65534;
 
-    // 高并发是为了压住上限 1024 个地址的最坏耗时：实测 762 个全不通约 4.9 秒
-    private static final int THREAD_COUNT = 128;
+    private static final int MAX_THREAD_COUNT = 256;
     private static final int CONNECT_TIMEOUT_MS = 350;
     private static final int READ_TIMEOUT_MS = 700;
     private static final int MAX_RESPONSE_BYTES = 8192;
@@ -86,19 +85,26 @@ public final class SubnetScanner {
             return found;
         }
 
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(THREAD_COUNT, targets.size()));
-        for (final String ip : targets) {
+        final List<String> queue = targets;
+        final int count = queue.size();
+        final AtomicInteger next = new AtomicInteger();
+        final int threads = Math.min(MAX_THREAD_COUNT, count);
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        for (int i = 0; i < threads; i++) {
             pool.execute(() -> {
-                Probe probe = probe(ip);
-                if (probe != null) {
-                    found.add(probe);
+                int index;
+                while ((index = next.getAndIncrement()) < count) {
+                    Probe probe = probe(queue.get(index));
+                    if (probe != null) {
+                        found.add(probe);
+                    }
                 }
             });
         }
         pool.shutdown();
 
-        int rounds = (targets.size() + THREAD_COUNT - 1) / THREAD_COUNT;
-        long budgetMs = (long) rounds * (CONNECT_TIMEOUT_MS + READ_TIMEOUT_MS) + 2000;
+        int rounds = (count + threads - 1) / threads;
+        long budgetMs = (long) rounds * (CONNECT_TIMEOUT_MS + READ_TIMEOUT_MS + 250) + 2000;
         try {
             if (!pool.awaitTermination(budgetMs, TimeUnit.MILLISECONDS)) {
                 pool.shutdownNow();
@@ -189,8 +195,12 @@ public final class SubnetScanner {
         // /31 和 /32 没有网络号/广播地址的概念，整段都可用
         long first = prefix >= 31 ? network : network + 1;
         long last = prefix >= 31 ? broadcast : broadcast - 1;
-        for (long ip = first; ip <= last && out.size() < MAX_ADDRESSES; ip++) {
+        long ip = first;
+        for (; ip <= last && out.size() < MAX_ADDRESSES; ip++) {
             out.add(formatIpv4(ip));
+        }
+        if (ip <= last) {
+            LimeLog.warning("Scan targets truncated at " + MAX_ADDRESSES + " addresses");
         }
     }
 
