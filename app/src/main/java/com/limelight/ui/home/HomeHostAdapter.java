@@ -621,6 +621,11 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
     }
 
     private AddressDisplay getAddressDisplay(ComputerDetails details, android.content.Context context) {
+        // 固定地址不通时会回退到别的路由，这里显示真正在用的那条
+        if (details.state == ComputerDetails.State.ONLINE && details.activeAddress != null) {
+            return new AddressDisplay(details.activeAddress.address,
+                    addressLabel(details, details.activeAddress));
+        }
         if (details.preferredAddress != null) {
             return new AddressDisplay(details.preferredAddress.address, R.string.home_host_connection_manual);
         }
