@@ -52,6 +52,13 @@ public class PreferenceConfiguration {
     public static final String STEREO_3D_CONVERGENCE_PREF_STRING = "list_stereo_3d_convergence";
     public static final String STEREO_3D_SWAP_EYES_PREF_STRING = "checkbox_stereo_3d_swap_eyes";
     public static final String FSR_TARGET_PREF_STRING = "list_fsr_target";
+    public static final String HOST_DISCOVERY_SUBNETS_PREF_STRING = "host_discovery_subnets";
+
+    public static String getHostDiscoverySubnets(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        String raw = prefs.getString(HOST_DISCOVERY_SUBNETS_PREF_STRING, "");
+        return raw == null ? "" : raw.trim();
+    }
 
     public static boolean isStereo3dModeEnabled(String mode) {
         return STEREO_3D_MODE_SBS.equalsIgnoreCase(mode)

@@ -6,6 +6,7 @@ import java.io.StringReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -16,6 +17,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import com.limelight.LimeLog;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.discovery.DiscoveryService;
+import com.limelight.discovery.SubnetScanner;
+import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
@@ -51,6 +54,8 @@ public class ComputerManagerService extends Service {
     private static final int INITIAL_POLL_TRIES = 2;
     private static final int EMPTY_LIST_THRESHOLD = 3;
     private static final int POLL_DATA_TTL_MS = 30000;
+    // 离线主机每次轮询最多再探几条扫网段记下的历史路由
+    private static final int SAVED_ROUTE_POLL_LIMIT = 4;
 
     private final ComputerManagerBinder binder = new ComputerManagerBinder();
 
@@ -225,13 +230,13 @@ public class ComputerManagerService extends Service {
     public class ComputerManagerBinder extends Binder {
         /** Queue one fresh poll per host, without interrupting in-flight network requests. */
         public void refreshComputers(Runnable onComplete) {
+            AtomicInteger remaining = new AtomicInteger(1);
+            Runnable completed = () -> {
+                if (remaining.decrementAndGet() == 0) {
+                    onComplete.run();
+                }
+            };
             synchronized (pollingTuples) {
-                AtomicInteger remaining = new AtomicInteger(1);
-                Runnable completed = () -> {
-                    if (remaining.decrementAndGet() == 0) {
-                        onComplete.run();
-                    }
-                };
                 for (PollingTuple tuple : pollingTuples) {
                     if (pollingActive && tuple.thread != null) {
                         remaining.incrementAndGet();
@@ -241,8 +246,9 @@ public class ComputerManagerService extends Service {
                         }
                     }
                 }
-                completed.run();
             }
+            startSubnetScan(remaining, completed);
+            completed.run();
         }
 
         /** Must run off the UI thread. A failed probe leaves the existing policy intact. */
@@ -541,6 +547,82 @@ public class ComputerManagerService extends Service {
         };
     }
 
+    // mDNS 只在本地链路可见，跨子网只能逐个探测
+    private void startSubnetScan(AtomicInteger remaining, Runnable completed) {
+        List<String> targets = SubnetScanner.resolveTargets(
+                PreferenceConfiguration.getHostDiscoverySubnets(this));
+        if (targets.isEmpty()) {
+            return;
+        }
+
+        remaining.incrementAndGet();
+        new Thread(() -> {
+            try {
+                List<SubnetScanner.Probe> found = SubnetScanner.scan(targets);
+                LimeLog.info("Subnet scan probed " + targets.size() + " address(es), found " + found.size());
+                for (SubnetScanner.Probe probe : found) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        break;
+                    }
+                    ComputerDetails.AddressTuple address =
+                            new ComputerDetails.AddressTuple(probe.address, probe.port);
+                    if (isAddressAlreadyKnown(address) || rememberKnownHost(probe, address)) {
+                        continue;
+                    }
+                    ComputerDetails details = new ComputerDetails();
+                    details.localAddress = address;
+                    addComputerBlocking(details);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                completed.run();
+            }
+        }, "Subnet discovery").start();
+    }
+
+    private boolean isAddressAlreadyKnown(ComputerDetails.AddressTuple address) {
+        synchronized (pollingTuples) {
+            for (PollingTuple tuple : pollingTuples) {
+                if (address.equals(tuple.computer.localAddress)
+                        || address.equals(tuple.computer.manualAddress)
+                        || address.equals(tuple.computer.activeAddress)) {
+                    return true;
+                }
+                for (ComputerDetails.AddressTuple saved : tuple.computer.getManualAddressHistory()) {
+                    if (address.equals(saved)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // 同一台主机的另一条路由：只登记地址，让地址选择器里能切换
+    private boolean rememberKnownHost(SubnetScanner.Probe probe, ComputerDetails.AddressTuple address) {
+        if (probe.uuid == null) {
+            return false;
+        }
+        ComputerDetails known = null;
+        synchronized (pollingTuples) {
+            for (PollingTuple tuple : pollingTuples) {
+                if (probe.uuid.equals(tuple.computer.uuid)) {
+                    known = tuple.computer;
+                    break;
+                }
+            }
+        }
+        if (known == null) {
+            return false;
+        }
+        known.rememberManualAddress(address);
+        if (listener != null) {
+            listener.notifyComputerUpdated(known);
+        }
+        return true;
+    }
+
     private void addTuple(ComputerDetails details) {
         PollingTuple existing = null;
         synchronized (pollingTuples) {
@@ -802,9 +884,24 @@ public class ComputerManagerService extends Service {
 
         // These must be started in order of precedence for the deduplication algorithm
         // to result in the correct behavior.
+        List<ParallelPollTuple> candidates = new ArrayList<>();
+        candidates.add(localInfo);
+        candidates.add(activeInfo);
+        candidates.add(manualInfo);
+        candidates.add(remoteInfo);
+        candidates.add(ipv6Info);
+        // 主机离线时才补探扫网段记下的历史路由
+        if (details.state != ComputerDetails.State.ONLINE) {
+            List<ComputerDetails.AddressTuple> savedRoutes = details.getManualAddressHistory();
+            // 新记下的路由更可能还能用
+            for (int i = Math.max(0, savedRoutes.size() - SAVED_ROUTE_POLL_LIMIT);
+                 i < savedRoutes.size(); i++) {
+                candidates.add(new ParallelPollTuple(savedRoutes.get(i), details));
+            }
+        }
+
         HashSet<ComputerDetails.AddressTuple> uniqueAddresses = new HashSet<>();
         Object completionEvent = new Object();
-        ParallelPollTuple[] candidates = {localInfo, activeInfo, manualInfo, remoteInfo, ipv6Info};
         long localPreferenceDeadline = SystemClock.elapsedRealtime() + 300;
         synchronized (completionEvent) {
             for (ParallelPollTuple candidate : candidates) {
@@ -870,13 +967,15 @@ public class ComputerManagerService extends Service {
     private boolean pollComputer(ComputerDetails details) throws InterruptedException {
         // Poll all addresses in parallel to speed up the process
         LimeLog.info("Starting parallel poll for "+details.name+" ("+details.localAddress +", "+details.remoteAddress +", "+details.manualAddress+", "+details.ipv6Address+")");
-        ComputerDetails polledDetails;
+        ComputerDetails polledDetails = null;
         if (details.preferredAddress != null) {
             polledDetails = tryPollIp(details, details.preferredAddress);
             if (polledDetails != null) {
                 polledDetails.activeAddress = ComputerDetails.copyAddress(details.preferredAddress);
             }
-        } else {
+        }
+        if (polledDetails == null) {
+            // 固定地址不通就别死守它，其它路由还能连
             polledDetails = parallelPollPc(details);
         }
         LimeLog.info("Parallel poll for "+details.name+" returned address: "+
