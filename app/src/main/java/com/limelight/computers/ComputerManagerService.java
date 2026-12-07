@@ -10,6 +10,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -35,6 +38,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -42,6 +46,7 @@ import android.os.Binder;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.SystemClock;
+import android.preference.PreferenceManager;
 
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -64,6 +69,20 @@ public class ComputerManagerService extends Service {
 
     private IdentityManager idManager;
     private final LinkedList<PollingTuple> pollingTuples = new LinkedList<>();
+    private final ExecutorService subnetScanExecutor =
+            Executors.newSingleThreadExecutor(task -> new Thread(task, "Subnet discovery"));
+    // The current scan and its refresh callbacks are guarded by pollingTuples.
+    private SubnetScan subnetScan;
+    private SharedPreferences subnetPreferences;
+    private final SharedPreferences.OnSharedPreferenceChangeListener subnetPreferenceListener =
+            (preferences, key) -> {
+                if ((key == null || PreferenceConfiguration.HOST_DISCOVERY_ENABLED_PREF_STRING.equals(key))
+                        && !isSubnetDiscoveryEnabled()) {
+                    synchronized (pollingTuples) {
+                        cancelSubnetScan();
+                    }
+                }
+            };
     private ComputerManagerListener listener = null;
     private final AtomicInteger activePolls = new AtomicInteger(0);
     private volatile boolean pollingActive = false;
@@ -246,8 +265,8 @@ public class ComputerManagerService extends Service {
                         }
                     }
                 }
+                startSubnetScan(remaining, completed);
             }
-            startSubnetScan(remaining, completed);
             completed.run();
         }
 
@@ -271,8 +290,12 @@ public class ComputerManagerService extends Service {
                     ComputerDetails candidate = new ComputerDetails(target.computer);
                     candidate.preferredAddress = ComputerDetails.copyAddress(address);
                     // Automatic selection can be restored even when the host is offline.
-                    if (address != null && !pollComputer(candidate)) {
-                        return false;
+                    if (address != null) {
+                        ComputerDetails polled = pollAddress(candidate, address);
+                        if (polled == null) {
+                            return false;
+                        }
+                        candidate.update(polled);
                     }
                     ComputerDetails saved = dbManager.getComputerByUUID(uuid);
                     if (Thread.currentThread().isInterrupted() || saved == null) {
@@ -401,15 +424,14 @@ public class ComputerManagerService extends Service {
         }
 
         public void invalidateStateForComputer(String uuid) {
+            PollingTuple tuple;
             synchronized (pollingTuples) {
-                for (PollingTuple tuple : pollingTuples) {
-                    if (uuid.equals(tuple.computer.uuid)) {
-                        // We need the network lock to prevent a concurrent poll
-                        // from wiping this change out
-                        synchronized (tuple.networkLock) {
-                            tuple.computer.state = ComputerDetails.State.UNKNOWN;
-                        }
-                    }
+                tuple = findPollingTuple(uuid);
+            }
+            if (tuple != null) {
+                // Prevent a concurrent poll from wiping this change out.
+                synchronized (tuple.networkLock) {
+                    tuple.computer.state = ComputerDetails.State.UNKNOWN;
                 }
             }
         }
@@ -423,8 +445,9 @@ public class ComputerManagerService extends Service {
         }
 
         // Stop polling
-        pollingActive = false;
         synchronized (pollingTuples) {
+            pollingActive = false;
+            cancelSubnetScan();
             for (PollingTuple tuple : pollingTuples) {
                 if (tuple.thread != null) {
                     // Interrupt and remove the thread
@@ -433,10 +456,8 @@ public class ComputerManagerService extends Service {
                 }
                 tuple.completePendingRefreshes();
             }
+            listener = null;
         }
-
-        // Remove the listener
-        listener = null;
 
         return false;
     }
@@ -547,80 +568,156 @@ public class ComputerManagerService extends Service {
         };
     }
 
-    // mDNS 只在本地链路可见，跨子网只能逐个探测
+    private boolean isSubnetDiscoveryEnabled() {
+        return subnetPreferences.getBoolean(PreferenceConfiguration.HOST_DISCOVERY_ENABLED_PREF_STRING, false);
+    }
+
+    // Called with pollingTuples held.
     private void startSubnetScan(AtomicInteger remaining, Runnable completed) {
-        List<String> targets = SubnetScanner.resolveTargets(
-                PreferenceConfiguration.getHostDiscoverySubnets(this));
-        if (targets.isEmpty()) {
+        if (!pollingActive || !isSubnetDiscoveryEnabled() || subnetScanExecutor.isShutdown()) {
             return;
         }
 
+        if (subnetScan == null) {
+            String configuredTargets = PreferenceConfiguration.getHostDiscoverySubnets(this);
+            if (configuredTargets.isEmpty()) {
+                return;
+            }
+            SubnetScan scan = new SubnetScan(configuredTargets);
+            subnetScan = scan;
+            scan.task = subnetScanExecutor.submit(scan);
+        }
         remaining.incrementAndGet();
-        new Thread(() -> {
+        subnetScan.refreshCallbacks.add(completed);
+    }
+
+    // Called with pollingTuples held.
+    private void cancelSubnetScan() {
+        SubnetScan scan = subnetScan;
+        if (scan != null) {
+            subnetScan = null;
+            scan.task.cancel(true);
+            scan.completeRefreshes();
+        }
+    }
+
+    private final class SubnetScan implements Runnable {
+        private final String configuredTargets;
+        private final List<Runnable> refreshCallbacks = new ArrayList<>();
+        private Future<?> task;
+
+        private SubnetScan(String configuredTargets) {
+            this.configuredTargets = configuredTargets;
+        }
+
+        @Override
+        public void run() {
             try {
+                List<String> targets = SubnetScanner.resolveTargets(configuredTargets);
                 List<SubnetScanner.Probe> found = SubnetScanner.scan(targets);
                 LimeLog.info("Subnet scan probed " + targets.size() + " address(es), found " + found.size());
                 for (SubnetScanner.Probe probe : found) {
                     if (Thread.currentThread().isInterrupted()) {
                         break;
                     }
-                    ComputerDetails.AddressTuple address =
-                            new ComputerDetails.AddressTuple(probe.address, probe.port);
-                    if (isAddressAlreadyKnown(address) || rememberKnownHost(probe, address)) {
-                        continue;
-                    }
-                    ComputerDetails details = new ComputerDetails();
-                    details.localAddress = address;
-                    addComputerBlocking(details);
+                    registerSubnetHost(this, probe);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
-                completed.run();
-            }
-        }, "Subnet discovery").start();
-    }
-
-    private boolean isAddressAlreadyKnown(ComputerDetails.AddressTuple address) {
-        synchronized (pollingTuples) {
-            for (PollingTuple tuple : pollingTuples) {
-                if (address.equals(tuple.computer.localAddress)
-                        || address.equals(tuple.computer.manualAddress)
-                        || address.equals(tuple.computer.activeAddress)) {
-                    return true;
-                }
-                for (ComputerDetails.AddressTuple saved : tuple.computer.getManualAddressHistory()) {
-                    if (address.equals(saved)) {
-                        return true;
+                synchronized (pollingTuples) {
+                    if (subnetScan == this) {
+                        subnetScan = null;
+                        completeRefreshes();
                     }
                 }
             }
         }
-        return false;
+
+        private void completeRefreshes() {
+            for (Runnable callback : refreshCallbacks) {
+                callback.run();
+            }
+            refreshCallbacks.clear();
+        }
     }
 
-    // 同一台主机的另一条路由：只登记地址，让地址选择器里能切换
-    private boolean rememberKnownHost(SubnetScanner.Probe probe, ComputerDetails.AddressTuple address) {
-        if (probe.uuid == null) {
-            return false;
+    // Called with pollingTuples held.
+    private PollingTuple findPollingTuple(String uuid) {
+        for (PollingTuple tuple : pollingTuples) {
+            if (uuid.equals(tuple.computer.uuid)) {
+                return tuple;
+            }
         }
-        ComputerDetails known = null;
+        return null;
+    }
+
+    // Called with pollingTuples held to exclude cancellation while committing results.
+    private boolean canApplySubnetResult(SubnetScan scan) {
+        return subnetScan == scan && pollingActive && isSubnetDiscoveryEnabled()
+                && !Thread.currentThread().isInterrupted();
+    }
+
+    private void registerSubnetHost(SubnetScan scan, SubnetScanner.Probe probe) {
+        ComputerDetails.AddressTuple address = new ComputerDetails.AddressTuple(probe.address, probe.port);
+        PollingTuple known;
         synchronized (pollingTuples) {
-            for (PollingTuple tuple : pollingTuples) {
-                if (probe.uuid.equals(tuple.computer.uuid)) {
-                    known = tuple.computer;
-                    break;
+            if (!canApplySubnetResult(scan)) {
+                return;
+            }
+            // A DHCP address can now belong to a different host.
+            known = findPollingTuple(probe.uuid);
+        }
+        if (known != null) {
+            saveSubnetAddress(scan, known, address);
+            return;
+        }
+
+        ComputerDetails expected = new ComputerDetails();
+        expected.uuid = probe.uuid;
+        ComputerDetails details = pollAddress(expected, address);
+        if (details == null) {
+            return;
+        }
+        // Preserve the endpoint we reached, even if serverinfo advertises another interface.
+        details.localAddress = address;
+        details.rememberManualAddress(address);
+        synchronized (pollingTuples) {
+            if (!canApplySubnetResult(scan)) {
+                return;
+            }
+            known = findPollingTuple(probe.uuid);
+            if (known == null && dbManager.getComputerByUUID(probe.uuid) == null) {
+                if (dbManager.updateComputer(details)) {
+                    addTuple(details);
+                }
+                return;
+            }
+        }
+        if (known != null) {
+            saveSubnetAddress(scan, known, address);
+        }
+    }
+
+    private void saveSubnetAddress(SubnetScan scan, PollingTuple tuple, ComputerDetails.AddressTuple address) {
+        synchronized (tuple.networkLock) {
+            synchronized (pollingTuples) {
+                if (!canApplySubnetResult(scan) || !pollingTuples.contains(tuple)) {
+                    return;
+                }
+                ComputerDetails saved = dbManager.getComputerByUUID(tuple.computer.uuid);
+                if (saved == null || saved.getSelectableAddresses().contains(address)) {
+                    return;
+                }
+                saved.rememberManualAddress(address);
+                if (dbManager.updateComputer(saved)) {
+                    tuple.computer.rememberManualAddress(address);
+                    if (listener != null) {
+                        listener.notifyComputerUpdated(tuple.computer);
+                    }
                 }
             }
         }
-        if (known == null) {
-            return false;
-        }
-        known.rememberManualAddress(address);
-        if (listener != null) {
-            listener.notifyComputerUpdated(known);
-        }
-        return true;
     }
 
     private void addTuple(ComputerDetails details) {
@@ -754,10 +851,8 @@ public class ComputerManagerService extends Service {
             return;
         }
 
-        // Remove it from the database
-        dbManager.deleteComputer(computer);
-
         synchronized (pollingTuples) {
+            dbManager.deleteComputer(computer);
             // Remove the computer from the computer list
             for (PollingTuple tuple : pollingTuples) {
                 if (tuple.computer.uuid.equals(computer.uuid)) {
@@ -891,7 +986,7 @@ public class ComputerManagerService extends Service {
         candidates.add(remoteInfo);
         candidates.add(ipv6Info);
         // 主机离线时才补探扫网段记下的历史路由
-        if (details.state != ComputerDetails.State.ONLINE) {
+        if (details.state != ComputerDetails.State.ONLINE && isSubnetDiscoveryEnabled()) {
             List<ComputerDetails.AddressTuple> savedRoutes = details.getManualAddressHistory();
             // 新记下的路由更可能还能用
             for (int i = Math.max(0, savedRoutes.size() - SAVED_ROUTE_POLL_LIMIT);
@@ -954,30 +1049,27 @@ public class ComputerManagerService extends Service {
         } finally {
             // Stop any further polling if we've found a working address or we've been
             // interrupted by an attempt to stop polling.
-            localInfo.interrupt();
-            activeInfo.interrupt();
-            manualInfo.interrupt();
-            remoteInfo.interrupt();
-            ipv6Info.interrupt();
+            for (ParallelPollTuple candidate : candidates) {
+                candidate.interrupt();
+            }
         }
 
         return null;
     }
 
+    private ComputerDetails pollAddress(ComputerDetails details, ComputerDetails.AddressTuple address) {
+        ComputerDetails polled = tryPollIp(details, address);
+        if (polled != null) {
+            polled.activeAddress = ComputerDetails.copyAddress(address);
+        }
+        return polled;
+    }
+
     private boolean pollComputer(ComputerDetails details) throws InterruptedException {
         // Poll all addresses in parallel to speed up the process
         LimeLog.info("Starting parallel poll for "+details.name+" ("+details.localAddress +", "+details.remoteAddress +", "+details.manualAddress+", "+details.ipv6Address+")");
-        ComputerDetails polledDetails = null;
-        if (details.preferredAddress != null) {
-            polledDetails = tryPollIp(details, details.preferredAddress);
-            if (polledDetails != null) {
-                polledDetails.activeAddress = ComputerDetails.copyAddress(details.preferredAddress);
-            }
-        }
-        if (polledDetails == null) {
-            // 固定地址不通就别死守它，其它路由还能连
-            polledDetails = parallelPollPc(details);
-        }
+        ComputerDetails polledDetails = details.preferredAddress != null
+                ? pollAddress(details, details.preferredAddress) : parallelPollPc(details);
         LimeLog.info("Parallel poll for "+details.name+" returned address: "+
                 (polledDetails != null ? polledDetails.activeAddress : null));
 
@@ -992,6 +1084,9 @@ public class ComputerManagerService extends Service {
 
     @Override
     public void onCreate() {
+        subnetPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        subnetPreferences.registerOnSharedPreferenceChangeListener(subnetPreferenceListener);
+
         // Bind to the discovery service
         bindService(new Intent(this, DiscoveryService.class),
                 discoveryServiceConnection, Service.BIND_AUTO_CREATE);
@@ -1052,6 +1147,12 @@ public class ComputerManagerService extends Service {
 
     @Override
     public void onDestroy() {
+        subnetPreferences.unregisterOnSharedPreferenceChangeListener(subnetPreferenceListener);
+        synchronized (pollingTuples) {
+            cancelSubnetScan();
+            subnetScanExecutor.shutdownNow();
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             ConnectivityManager connMgr = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             connMgr.unregisterNetworkCallback(networkCallback);

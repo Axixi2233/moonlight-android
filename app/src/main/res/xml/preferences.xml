@@ -716,8 +716,15 @@
     <PreferenceCategory android:title="主机发现"
         android:key="category_axixi_discovery">
 
+        <CheckBoxPreference
+            android:key="checkbox_enable_subnet_discovery"
+            android:title="@string/title_subnet_discovery"
+            android:summary="@string/summary_subnet_discovery"
+            android:defaultValue="false" />
+
         <EditTextPreference
             android:key="host_discovery_subnets"
+            android:dependency="checkbox_enable_subnet_discovery"
             android:defaultValue=""
             android:singleLine="true"
             android:dialogTitle="设置扫描目标网段"

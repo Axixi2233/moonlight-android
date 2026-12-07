@@ -84,7 +84,8 @@ final class SettingsCatalog {
                 "checkbox_enable_screen_bg", "import_image_file_key", "checkbox_enable_screen_obscure"),
             new Section("应用行为", "checkbox_enable_pip", "checkbox_enable_exdisplay",
                 "checkbox_enable_game_manager_quest", "checkbox_disable_warnings"),
-            new Section("主机发现", "host_discovery_subnets"))
+            new Section("主机发现", PreferenceConfiguration.HOST_DISCOVERY_ENABLED_PREF_STRING,
+                PreferenceConfiguration.HOST_DISCOVERY_SUBNETS_PREF_STRING))
     };
 
     // These legacy rows are represented by one editor, or no longer apply to the new surface.

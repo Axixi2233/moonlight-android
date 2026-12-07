@@ -414,6 +414,8 @@
     <string name="home_host_connection_manual">手动地址</string>
     <string name="home_host_connection_ipv6">IPv6</string>
     <string name="home_host_connection_saved">已保存地址</string>
+    <string name="title_subnet_discovery">跨子网发现</string>
+    <string name="summary_subnet_discovery">手动刷新主机列表时扫描指定的 IPv4 网段。</string>
     <string name="home_host_connection_unknown">地址待确认</string>
     <string name="home_host_card_accessibility">%1$s，%2$s，%3$s</string>
     <string name="title_touch_stutter_compatibility">触控卡顿兼容</string>

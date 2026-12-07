@@ -388,6 +388,9 @@ public class SettingsPanelDialog extends BaseGameMenuFragmentDialog {
 
     private boolean visible(Preference pref) {
         String key = pref.getKey();
+        if (PreferenceConfiguration.HOST_DISCOVERY_SUBNETS_PREF_STRING.equals(key)) {
+            return checked(PreferenceConfiguration.HOST_DISCOVERY_ENABLED_PREF_STRING);
+        }
         if ("checkbox_enable_hdr_high_brightness".equals(key)) return checked("checkbox_enable_hdr");
         if (key.startsWith("checkbox_enable_perf_overlay_lite_") || "performance_overlayLite_magin_top".equals(key)
                 || "list_perf_overlay_lite_position".equals(key)) {

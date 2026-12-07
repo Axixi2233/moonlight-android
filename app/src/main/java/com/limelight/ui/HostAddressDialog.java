@@ -31,15 +31,12 @@ public final class HostAddressDialog {
         List<ComputerDetails.AddressTuple> addresses = computer.getSelectableAddresses();
         List<String> labels = new ArrayList<>();
         labels.add(activity.getString(R.string.pc_address_automatic));
-        // 在线时勾选正在用的地址，离线时才退回用户固定的那条
-        ComputerDetails.AddressTuple current = computer.state == ComputerDetails.State.ONLINE
-                && computer.activeAddress != null ? computer.activeAddress : computer.preferredAddress;
         int checked = 0;
         for (ComputerDetails.AddressTuple address : addresses) {
             labels.add(address.toString());
-            if (current != null
-                    && address.port == current.port
-                    && address.address.equalsIgnoreCase(current.address)) {
+            if (computer.preferredAddress != null
+                    && address.port == computer.preferredAddress.port
+                    && address.address.equalsIgnoreCase(computer.preferredAddress.address)) {
                 checked = labels.size() - 1;
             }
         }
