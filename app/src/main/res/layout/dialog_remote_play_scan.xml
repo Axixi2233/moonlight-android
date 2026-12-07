@@ -15,11 +15,19 @@
         android:textSize="18sp"
         android:textStyle="bold" />
 
-    <SurfaceView
-        android:id="@+id/remotePlayScanPreview"
+    <FrameLayout
+        android:id="@+id/remotePlayScanViewport"
         android:layout_width="match_parent"
         android:layout_height="240dp"
-        android:layout_marginTop="12dp" />
+        android:layout_marginTop="12dp"
+        android:background="@android:color/black">
+
+        <com.limelight.ui.StreamView
+            android:id="@+id/remotePlayScanPreview"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/remotePlayScanCancel"

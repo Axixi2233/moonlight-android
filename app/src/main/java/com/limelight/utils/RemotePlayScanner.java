@@ -5,13 +5,14 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.DialogFragment;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.hardware.Camera;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Surface;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Toast;
 
 import com.google.zxing.BarcodeFormat;
@@ -24,6 +25,7 @@ import com.google.zxing.common.HybridBinarizer;
 import com.limelight.R;
 import com.limelight.nvstream.http.QrPairing;
 import com.limelight.ui.AppDialog;
+import com.limelight.ui.StreamView;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -33,6 +35,9 @@ import java.util.Collections;
 public final class RemotePlayScanner extends DialogFragment implements SurfaceHolder.Callback {
     private Camera camera;
     private SurfaceHolder surface;
+    private View previewViewport;
+    private StreamView preview;
+    private int cameraDisplayRotation;
     public interface Result {
         void accept(String invitation);
     }
@@ -58,9 +63,9 @@ public final class RemotePlayScanner extends DialogFragment implements SurfaceHo
             android.widget.TextView title = content.findViewById(R.id.remotePlayScanTitle);
             title.setText(R.string.qr_pair_scan);
         }
-        SurfaceView preview = content.findViewById(R.id.remotePlayScanPreview);
-        preview.getLayoutParams().height = Math.min(UiHelper.dpToPx(getActivity(), 300),
-                getResources().getDisplayMetrics().heightPixels / 2);
+        previewViewport = content.findViewById(R.id.remotePlayScanViewport);
+        preview = content.findViewById(R.id.remotePlayScanPreview);
+        updatePreviewViewportHeight();
         preview.getHolder().addCallback(this);
         cancel = content.findViewById(R.id.remotePlayScanCancel);
         cancel.setOnClickListener(v -> dismiss());
@@ -76,7 +81,32 @@ public final class RemotePlayScanner extends DialogFragment implements SurfaceHo
     @Override
     public void onDestroyView() {
         cancel = null;
+        previewViewport = null;
+        preview = null;
         super.onDestroyView();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (previewViewport != null) {
+            updatePreviewViewportHeight();
+        }
+        if (camera != null && getActivity().getWindowManager().getDefaultDisplay().getRotation()
+                != cameraDisplayRotation) {
+            closeCamera();
+            openCamera();
+        }
+    }
+
+    private void updatePreviewViewportHeight() {
+        int height = Math.min(UiHelper.dpToPx(getActivity(), 300),
+                getResources().getDisplayMetrics().heightPixels / 2);
+        ViewGroup.LayoutParams params = previewViewport.getLayoutParams();
+        if (params.height != height) {
+            params.height = height;
+            previewViewport.setLayoutParams(params);
+        }
     }
 
     @Override
@@ -133,7 +163,7 @@ public final class RemotePlayScanner extends DialogFragment implements SurfaceHo
     }
 
     private void openCamera() {
-        if (surface == null || camera != null || getActivity() == null) {
+        if (surface == null || preview == null || camera != null || getActivity() == null) {
             return;
         }
         try {
@@ -148,20 +178,25 @@ public final class RemotePlayScanner extends DialogFragment implements SurfaceHo
             }
             Camera.getCameraInfo(cameraId, info);
             camera = Camera.open(cameraId);
-            int rotation = getActivity().getWindowManager().getDefaultDisplay().getRotation();
-            int degrees = rotation == Surface.ROTATION_90 ? 90 : rotation == Surface.ROTATION_180 ? 180
-                    : rotation == Surface.ROTATION_270 ? 270 : 0;
-            int orientation = (info.orientation - degrees + 360) % 360;
-            camera.setDisplayOrientation(info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT
-                    ? (720 - info.orientation - degrees) % 360 : orientation);
+            cameraDisplayRotation = getActivity().getWindowManager().getDefaultDisplay().getRotation();
+            int degrees = cameraDisplayRotation == Surface.ROTATION_90 ? 90
+                    : cameraDisplayRotation == Surface.ROTATION_180 ? 180
+                    : cameraDisplayRotation == Surface.ROTATION_270 ? 270 : 0;
+            int orientation = info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT
+                    ? (720 - info.orientation - degrees) % 360 : (info.orientation - degrees + 360) % 360;
+            camera.setDisplayOrientation(orientation);
             Camera.Parameters parameters = camera.getParameters();
             if (parameters.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) {
                 parameters.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
                 camera.setParameters(parameters);
             }
+            Camera.Size size = camera.getParameters().getPreviewSize();
+            boolean rotated = orientation == 90 || orientation == 270;
+            preview.setDesiredAspectRatio(rotated ? (double) size.height / size.width
+                    : (double) size.width / size.height);
+            preview.requestLayout();
             camera.setPreviewDisplay(surface);
             camera.startPreview();
-            Camera.Size size = parameters.getPreviewSize();
             MultiFormatReader reader = new MultiFormatReader();
             reader.setHints(Collections.singletonMap(DecodeHintType.POSSIBLE_FORMATS,
                     Collections.singletonList(BarcodeFormat.QR_CODE)));
