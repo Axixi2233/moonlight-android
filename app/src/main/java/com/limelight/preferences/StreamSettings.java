@@ -507,6 +507,13 @@ public class StreamSettings extends Activity {
                     : "已保存 " + count + " 份日志；点击查看、导出或删除");
         }
 
+        private void updateSubnetScanSummary(EditTextPreference preference, String value) {
+            String targets = value == null ? "" : value.trim();
+            preference.setSummary(targets.isEmpty()
+                    ? "未设置：刷新时只刷新已添加的主机"
+                    : "刷新时扫描：" + targets);
+        }
+
 
         @Override
         public void onCreate(Bundle savedInstanceState) {
@@ -566,6 +573,16 @@ public class StreamSettings extends Activity {
                     return true;
                 });
                 updateStreamLogSummary();
+            }
+
+            EditTextPreference subnetScanPref = (EditTextPreference) findPreference(
+                    PreferenceConfiguration.HOST_DISCOVERY_SUBNETS_PREF_STRING);
+            if (subnetScanPref != null) {
+                updateSubnetScanSummary(subnetScanPref, subnetScanPref.getText());
+                subnetScanPref.setOnPreferenceChangeListener((preference, newValue) -> {
+                    updateSubnetScanSummary((EditTextPreference) preference, String.valueOf(newValue));
+                    return true;
+                });
             }
 
             if (!MediaCodecHelper.isXiaomiXringO1Device()) {
