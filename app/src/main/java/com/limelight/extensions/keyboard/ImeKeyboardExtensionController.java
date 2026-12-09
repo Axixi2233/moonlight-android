@@ -20,9 +20,11 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import com.limelight.LimeLog;
 import com.limelight.R;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.ui.video.VideoZoomController;
 
 import java.util.List;
@@ -129,6 +131,40 @@ public final class ImeKeyboardExtensionController {
         if (!destroyed) {
             keyboardShowPending = true;
             scheduleKeyboardShow();
+        }
+    }
+
+    public void setHostPlatform(HostPlatform platform) {
+        if (destroyed) {
+            return;
+        }
+        boolean macOs = platform != null && platform.isMacOs();
+        Runnable apply = () -> {
+            if (destroyed) {
+                return;
+            }
+            applyModifierButton(R.id.extension_key_cmd,
+                    macOs ? R.string.extension_ime_key_mac_cmd : R.string.extension_ime_key_cmd,
+                    macOs ? R.string.extension_ime_key_mac_cmd_description : R.string.extension_ime_key_cmd_description);
+            applyModifierButton(R.id.extension_key_ctrl,
+                    macOs ? R.string.extension_ime_key_mac_ctrl : R.string.extension_ime_key_ctrl,
+                    macOs ? R.string.extension_ime_key_mac_ctrl_description : R.string.extension_ime_key_ctrl_description);
+            applyModifierButton(R.id.extension_key_alt,
+                    macOs ? R.string.extension_ime_key_mac_alt : R.string.extension_ime_key_alt,
+                    macOs ? R.string.extension_ime_key_mac_alt_description : R.string.extension_ime_key_alt_description);
+        };
+        if (keyboardBar.getHandler() != null && Thread.currentThread() != keyboardBar.getHandler().getLooper().getThread()) {
+            keyboardBar.post(apply);
+        } else {
+            apply.run();
+        }
+    }
+
+    private void applyModifierButton(int viewId, int textRes, int contentDescriptionRes) {
+        View view = keyboardBar.findViewById(viewId);
+        if (view instanceof TextView) {
+            ((TextView) view).setText(textRes);
+            view.setContentDescription(activity.getString(contentDescriptionRes));
         }
     }
 

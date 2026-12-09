@@ -409,6 +409,9 @@
     <string name="home_host_view_apps">查看应用</string>
     <string name="home_host_more">%1$s 的更多操作</string>
     <string name="home_host_source_starcore">StarCore</string>
+    <string name="function_mac_spotlight">聚焦搜索</string>
+    <string name="function_mac_force_quit">强制退出</string>
+    <string name="function_mac_lock_screen">锁定屏幕</string>
     <string name="home_host_source_sunshine">Sunshine</string>
     <string name="home_host_source_gamestream">GameStream</string>
     <string name="home_host_pair_paired">已配对</string>

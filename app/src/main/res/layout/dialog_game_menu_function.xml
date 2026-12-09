@@ -104,6 +104,73 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/row_function_macos"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_margin="5dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/btn_mac_clipboard_send"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/ic_game_menu_btn_selector"
+                    android:drawablePadding="4dp"
+                    android:drawableTop="@drawable/ic_axi_clipboard_send"
+                    android:gravity="center"
+                    android:padding="4dp"
+                    android:text="@string/clipboard_type_text"
+                    android:textSize="9dp" />
+
+                <Button
+                    android:id="@+id/btn_mac_spotlight"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/ic_game_menu_btn_selector"
+                    android:drawablePadding="4dp"
+                    android:drawableTop="@drawable/ic_axi_computer"
+                    android:gravity="center"
+                    android:padding="4dp"
+                    android:text="@string/function_mac_spotlight"
+                    android:textSize="9dp" />
+
+                <Button
+                    android:id="@+id/btn_mac_force_quit"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/ic_game_menu_btn_selector"
+                    android:drawablePadding="4dp"
+                    android:drawableTop="@drawable/ic_axi_task_manager"
+                    android:gravity="center"
+                    android:padding="4dp"
+                    android:text="@string/function_mac_force_quit"
+                    android:textSize="9dp" />
+
+                <Button
+                    android:id="@+id/btn_mac_lock_screen"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/ic_game_menu_btn_selector"
+                    android:drawablePadding="4dp"
+                    android:drawableTop="@drawable/ic_axi_logout"
+                    android:gravity="center"
+                    android:padding="4dp"
+                    android:text="@string/function_mac_lock_screen"
+                    android:textSize="9dp" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/row_function_displays"
                 android:layout_width="match_parent"
                 android:layout_height="54dp"
                 android:layout_margin="5dp"
@@ -168,6 +235,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/row_function_power"
                 android:layout_width="match_parent"
                 android:layout_height="54dp"
                 android:layout_margin="5dp"
@@ -233,6 +301,7 @@
 
 
             <LinearLayout
+                android:id="@+id/row_function_system"
                 android:layout_width="match_parent"
                 android:layout_height="54dp"
                 android:layout_margin="5dp"
@@ -298,6 +367,7 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/row_function_windows"
                 android:layout_width="match_parent"
                 android:layout_height="54dp"
                 android:layout_margin="5dp"

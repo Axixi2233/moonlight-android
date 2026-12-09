@@ -18,6 +18,12 @@
     <string name="extension_ime_key_ctrl_description" translatable="false">CTRL，可锁定</string>
     <string name="extension_ime_key_alt" translatable="false">ALT</string>
     <string name="extension_ime_key_alt_description" translatable="false">ALT，可锁定</string>
+    <string name="extension_ime_key_mac_cmd" translatable="false">⌘ Cmd</string>
+    <string name="extension_ime_key_mac_cmd_description" translatable="false">Command，可锁定</string>
+    <string name="extension_ime_key_mac_ctrl" translatable="false">⌃ Ctrl</string>
+    <string name="extension_ime_key_mac_ctrl_description" translatable="false">Control，可锁定</string>
+    <string name="extension_ime_key_mac_alt" translatable="false">⌥ Opt</string>
+    <string name="extension_ime_key_mac_alt_description" translatable="false">Option，可锁定</string>
     <string name="extension_ime_key_left" translatable="false">←</string>
     <string name="extension_ime_key_left_description" translatable="false">LEFT</string>
     <string name="extension_ime_key_down" translatable="false">↓</string>

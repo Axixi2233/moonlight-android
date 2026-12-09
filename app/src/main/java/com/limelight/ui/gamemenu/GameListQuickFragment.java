@@ -17,6 +17,7 @@ import android.widget.Toast;
 
 import com.google.gson.Gson;
 import com.limelight.R;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.ui.AppDialog;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuDialog;
@@ -52,6 +53,7 @@ public class GameListQuickFragment extends BaseGameMenuDialog {
     private String title;
     private Button btn_right;
     private boolean enableClearDefaultSpecial;
+    private HostPlatform hostPlatform = HostPlatform.UNKNOWN;
 
     private List<GameMenuQuickBean> oldGameMenus;
 
@@ -110,17 +112,7 @@ public class GameListQuickFragment extends BaseGameMenuDialog {
         oldGameMenus =new ArrayList<>();
         //内置的快捷指令
         if(!enableClearDefaultSpecial){
-            oldGameMenus.add(new GameMenuQuickBean("ESC (退出/菜单)",new short[]{KeyboardTranslator.VK_ESCAPE}));
-            oldGameMenus.add(new GameMenuQuickBean("F11 (网页全屏)",new short[]{KeyboardTranslator.VK_F11}));
-            oldGameMenus.add(new GameMenuQuickBean("Alt + F4 (关闭应用)",new short[]{KeyboardTranslator.VK_LMENU, KeyboardTranslator.VK_F4}));
-            oldGameMenus.add(new GameMenuQuickBean("Alt + Enter (窗口大小)",new short[]{KeyboardTranslator.VK_LMENU, KeyboardTranslator.VK_RETURN}));
-            oldGameMenus.add(new GameMenuQuickBean("Win (打开Windows开始菜单)",new short[]{KeyboardTranslator.VK_LWIN}));
-            oldGameMenus.add(new GameMenuQuickBean("Ctrl+Shift+ESC (任务管理器)",new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_ESCAPE}));
-            oldGameMenus.add(new GameMenuQuickBean("Win + D (返回桌面)",new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_D}));
-            oldGameMenus.add(new GameMenuQuickBean("Win + P (显示器模式)",new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_P}));
-            oldGameMenus.add(new GameMenuQuickBean("Win + G (打开Xbox Game Bar)",new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_G}));
-            oldGameMenus.add(new GameMenuQuickBean("Shift + Tab (打开Steam Overlay)",new short[]{KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_TAB}));
-            oldGameMenus.add(new GameMenuQuickBean("Win + Shift + left (切换桌面)",new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_LEFT}));
+            oldGameMenus.addAll(buildDefaultShortcuts(hostPlatform));
         }
         //自定义导入的指令
         SharedPreferences preferences=getActivity().getSharedPreferences(PREF_NAME, Activity.MODE_PRIVATE);
@@ -188,6 +180,43 @@ public class GameListQuickFragment extends BaseGameMenuDialog {
 
     public void setEnableClearDefaultSpecial(boolean enableClearDefaultSpecial) {
         this.enableClearDefaultSpecial = enableClearDefaultSpecial;
+    }
+
+    public void setHostPlatform(HostPlatform hostPlatform) {
+        this.hostPlatform = hostPlatform != null ? hostPlatform : HostPlatform.UNKNOWN;
+    }
+
+    public static List<GameMenuQuickBean> buildDefaultShortcuts(HostPlatform platform) {
+        List<GameMenuQuickBean> shortcuts = new ArrayList<>();
+        if (platform != null && platform.isMacOs()) {
+            shortcuts.add(new GameMenuQuickBean("Esc (退出/菜单)", new short[]{KeyboardTranslator.VK_ESCAPE}));
+            shortcuts.add(new GameMenuQuickBean("⌘ + Space (聚焦搜索)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_SPACE}));
+            shortcuts.add(new GameMenuQuickBean("⌘ + Tab (切换应用)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_TAB}));
+            shortcuts.add(new GameMenuQuickBean("⌃ + ↑ (调度中心 / 全部窗口)", new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_UP}));
+            shortcuts.add(new GameMenuQuickBean("F11 (显示桌面)", new short[]{KeyboardTranslator.VK_F11}));
+            shortcuts.add(new GameMenuQuickBean("⌃ + ← (上一个桌面)", new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LEFT}));
+            shortcuts.add(new GameMenuQuickBean("⌃ + → (下一个桌面)", new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_RIGHT}));
+            shortcuts.add(new GameMenuQuickBean("⌃ + ⌘ + F (切换全屏)", new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_F}));
+            shortcuts.add(new GameMenuQuickBean("⌘ + W (关闭窗口)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_W}));
+            shortcuts.add(new GameMenuQuickBean("⌘ + Q (退出应用)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_Q}));
+            shortcuts.add(new GameMenuQuickBean("⌘ + H (隐藏应用)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_H}));
+            shortcuts.add(new GameMenuQuickBean("⌘ + ⌥ + Esc (强制退出)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_LMENU, KeyboardTranslator.VK_ESCAPE}));
+            shortcuts.add(new GameMenuQuickBean("⌘ + C (复制)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_C}));
+            shortcuts.add(new GameMenuQuickBean("⌘ + V (粘贴)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_V}));
+            return shortcuts;
+        }
+        shortcuts.add(new GameMenuQuickBean("ESC (退出/菜单)", new short[]{KeyboardTranslator.VK_ESCAPE}));
+        shortcuts.add(new GameMenuQuickBean("F11 (网页全屏)", new short[]{KeyboardTranslator.VK_F11}));
+        shortcuts.add(new GameMenuQuickBean("Alt + F4 (关闭应用)", new short[]{KeyboardTranslator.VK_LMENU, KeyboardTranslator.VK_F4}));
+        shortcuts.add(new GameMenuQuickBean("Alt + Enter (窗口大小)", new short[]{KeyboardTranslator.VK_LMENU, KeyboardTranslator.VK_RETURN}));
+        shortcuts.add(new GameMenuQuickBean("Win (打开Windows开始菜单)", new short[]{KeyboardTranslator.VK_LWIN}));
+        shortcuts.add(new GameMenuQuickBean("Ctrl+Shift+ESC (任务管理器)", new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_ESCAPE}));
+        shortcuts.add(new GameMenuQuickBean("Win + D (返回桌面)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_D}));
+        shortcuts.add(new GameMenuQuickBean("Win + P (显示器模式)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_P}));
+        shortcuts.add(new GameMenuQuickBean("Win + G (打开Xbox Game Bar)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_G}));
+        shortcuts.add(new GameMenuQuickBean("Shift + Tab (打开Steam Overlay)", new short[]{KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_TAB}));
+        shortcuts.add(new GameMenuQuickBean("Win + Shift + left (切换桌面)", new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_LEFT}));
+        return shortcuts;
     }
 
     public void updateData(){

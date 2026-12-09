@@ -47,6 +47,7 @@ import com.limelight.haptics.PcmHapticsBackend;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.input.ControllerPacket;
 import com.limelight.nvstream.input.KeyboardPacket;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -3226,20 +3227,25 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.LEFT_FLAG, KeyboardTranslator.VK_LEFT);
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.X_FLAG, KeyboardTranslator.VK_ESCAPE);
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.Y_FLAG, KeyboardTranslator.VK_RETURN);
+        HostPlatform hostPlatform = conn != null ? conn.getHostPlatform() : HostPlatform.UNKNOWN;
+        boolean macOs = hostPlatform.isMacOs();
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.SPECIAL_BUTTON_FLAG, KeyboardTranslator.VK_LWIN);
-        sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.LB_FLAG, KeyboardTranslator.VK_LMENU);
+        sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.LB_FLAG,
+                macOs ? KeyboardTranslator.VK_LWIN : KeyboardTranslator.VK_LMENU);
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.RB_FLAG, KeyboardTranslator.VK_TAB);
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.PLAY_FLAG, KeyboardTranslator.VK_BACK_SPACE);
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.BACK_FLAG, KeyboardTranslator.VK_SPACE);
 
         if ((changedMask & ControllerPacket.LS_CLK_FLAG) != 0 &&
                 (inputMap & ControllerPacket.LS_CLK_FLAG) != 0) {
-            GameMenuFragment.sendKeys(conn, new short[]{KeyboardTranslator.VK_LWIN,
-                    KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_O});
+            GameMenuFragment.sendKeys(conn, macOs
+                    ? new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_SPACE}
+                    : new short[]{KeyboardTranslator.VK_LWIN,
+                            KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_O});
         }
         if ((changedMask & ControllerPacket.RS_CLK_FLAG) != 0 &&
                 (inputMap & ControllerPacket.RS_CLK_FLAG) != 0) {
-            GameMenuFragment.sendKeys(conn, new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_D});
+            GameMenuFragment.sendKeys(conn, GameMenuFragment.getDesktopShortcutKeys(hostPlatform));
         }
     }
 

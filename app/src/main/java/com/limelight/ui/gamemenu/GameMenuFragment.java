@@ -18,6 +18,7 @@ import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.binding.input.virtual_controller.VirtualController;
 import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardController;
 import com.limelight.nvstream.NvConnection;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.nvstream.input.KeyboardPacket;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuDialog;
@@ -186,6 +187,7 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
             GameFunctionFragment fragment=new GameFunctionFragment();
             fragment.setWidth(UiHelper.dpToPx(getActivity(),364));
             fragment.setTitle("操作");
+            fragment.setHostPlatform(getHostPlatform());
             fragment.setOnClick(new GameFunctionFragment.onClick() {
                 @Override
                 public void click(String title, int index) {
@@ -246,6 +248,15 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
                             break;
                         case 15://HDR开关
                             sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_LMENU, KeyboardTranslator.VK_B});
+                            break;
+                        case GameFunctionFragment.ACTION_MAC_SPOTLIGHT:
+                            sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_SPACE});
+                            break;
+                        case GameFunctionFragment.ACTION_MAC_FORCE_QUIT:
+                            sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_LMENU, KeyboardTranslator.VK_ESCAPE});
+                            break;
+                        case GameFunctionFragment.ACTION_MAC_LOCK_SCREEN:
+                            sendKeys(new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_Q});
                             break;
                     }
                 }
@@ -327,14 +338,14 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
 
         if(v.getId()==R.id.btn_desktop){
             if(conn!=null){
-                sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_D});
+                sendKeys(getDesktopShortcutKeys(getHostPlatform()));
             }
             return;
         }
 
         if(v.getId()==R.id.btn_window){
             if(conn!=null){
-                sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_TAB});
+                sendKeys(getAllWindowsShortcutKeys(getHostPlatform()));
             }
             return;
         }
@@ -368,6 +379,7 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
             if(game!=null){
                 fragment.setEnableClearDefaultSpecial(game.prefConfig.enableClearDefaultSpecial);
             }
+            fragment.setHostPlatform(getHostPlatform());
             fragment.setOnClick(new GameListQuickFragment.onClick() {
                 @Override
                 public void click(GameMenuQuickBean bean) {
@@ -601,6 +613,30 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
 
     public void setConn(NvConnection conn) {
         this.conn = conn;
+    }
+
+    private HostPlatform getHostPlatform() {
+        if (game != null) {
+            return game.getHostPlatform();
+        }
+        if (conn != null) {
+            return conn.getHostPlatform();
+        }
+        return HostPlatform.UNKNOWN;
+    }
+
+    public static short[] getDesktopShortcutKeys(HostPlatform platform) {
+        if (platform != null && platform.isMacOs()) {
+            return new short[]{KeyboardTranslator.VK_F11};
+        }
+        return new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_D};
+    }
+
+    public static short[] getAllWindowsShortcutKeys(HostPlatform platform) {
+        if (platform != null && platform.isMacOs()) {
+            return new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_UP};
+        }
+        return new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_TAB};
     }
 
     @Override

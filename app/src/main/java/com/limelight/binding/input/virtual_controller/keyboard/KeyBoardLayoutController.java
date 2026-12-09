@@ -19,11 +19,13 @@ import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RadioGroup;
+import android.widget.TextView;
 
 import com.limelight.Game;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.ControllerHandler;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.gamemenu.TouchPadView;
 
@@ -39,6 +41,15 @@ public class KeyBoardLayoutController {
     private LinearLayout keyboardView;
     private RadioGroup rg_keyboard;
     private PreferenceConfiguration prefConfig;
+    private HostPlatform hostPlatform = HostPlatform.UNKNOWN;
+    private TextView fullLeftCtrlKey;
+    private TextView fullLeftWinKey;
+    private TextView fullLeftAltKey;
+    private TextView fullRightAltKey;
+    private TextView fullRightCtrlKey;
+    private TextView digitWinKey;
+    private TextView digitCtrlKey;
+    private TextView digitAltKey;
 
     public KeyBoardLayoutController(final ControllerHandler controllerHandler, FrameLayout layout, final Context context,PreferenceConfiguration prefConfig) {
         this.controllerHandler = controllerHandler;
@@ -91,6 +102,7 @@ public class KeyBoardLayoutController {
                                 case "113"://ctrl
                                 case "114"://ctrl right
                                 case "117"://win
+                                case "118"://meta right
                                 case "57"://alt
                                 case "58"://alt right
                                 case "59"://shift
@@ -149,6 +161,7 @@ public class KeyBoardLayoutController {
                                 case "113"://ctrl
                                 case "114"://ctrl right
                                 case "117"://win
+                                case "118"://meta right
                                 case "57"://alt
                                 case "58"://alt right
                                 case "59"://shift
@@ -163,8 +176,14 @@ public class KeyBoardLayoutController {
                                     KeyEvent keyEvent2 = new KeyEvent(KeyEvent.ACTION_UP, Integer.parseInt(t));
                                     keyEvent2.setSource(0);
                                     sendKeyEvent(keyEvent2);
-                                    keyboardView.findViewById(R.id.lv_keyboard).findViewWithTag(t).setBackgroundResource(R.drawable.bg_ax_keyboard_button);
-                                    keyboardView.findViewById(R.id.lv_keyboard_digitpad).findViewWithTag(t).setBackgroundResource(R.drawable.bg_ax_keyboard_button);
+                                    View fullKey = keyboardView.findViewById(R.id.lv_keyboard).findViewWithTag(t);
+                                    if (fullKey != null) {
+                                        fullKey.setBackgroundResource(R.drawable.bg_ax_keyboard_button);
+                                    }
+                                    View digitKey = keyboardView.findViewById(R.id.lv_keyboard_digitpad).findViewWithTag(t);
+                                    if (digitKey != null) {
+                                        digitKey.setBackgroundResource(R.drawable.bg_ax_keyboard_button);
+                                    }
                                 }
                                 keyList.clear();
                             }
@@ -181,6 +200,15 @@ public class KeyBoardLayoutController {
             }
         };
         LinearLayout layout=keyboardView.findViewById(R.id.lv_keyboard);
+        fullLeftCtrlKey = layout.findViewWithTag("113");
+        fullLeftWinKey = layout.findViewWithTag("117");
+        fullLeftAltKey = layout.findViewWithTag("57");
+        fullRightAltKey = layout.findViewWithTag("58");
+        fullRightCtrlKey = layout.findViewWithTag("114");
+        View digitpadRoot = keyboardView.findViewById(R.id.lv_keyboard_digitpad);
+        digitWinKey = digitpadRoot.findViewWithTag("117");
+        digitCtrlKey = digitpadRoot.findViewWithTag("113");
+        digitAltKey = digitpadRoot.findViewWithTag("57");
         for (int i = 0; i < layout.getChildCount(); i++){
             LinearLayout keyboardRow = (LinearLayout) layout.getChildAt(i);
             for (int j = 0; j < keyboardRow.getChildCount(); j++){
@@ -337,7 +365,7 @@ public class KeyBoardLayoutController {
     private void resetView(){
         keyList.clear();
 //        isCombination=false;
-        String[] keys={"113","114","117","57","58","59","60"};
+        String[] keys={"113","114","117","118","57","58","59","60"};
         for (String key:keys) {
             if(keyboardView.findViewById(R.id.lv_keyboard).findViewWithTag(key)!=null){
                 keyboardView.findViewById(R.id.lv_keyboard).findViewWithTag(key).setBackgroundResource(R.drawable.bg_ax_keyboard_button);
@@ -345,6 +373,45 @@ public class KeyBoardLayoutController {
             if(keyboardView.findViewById(R.id.lv_keyboard_digitpad).findViewWithTag(key)!=null){
                 keyboardView.findViewById(R.id.lv_keyboard_digitpad).findViewWithTag(key).setBackgroundResource(R.drawable.bg_ax_keyboard_button);
             }
+        }
+    }
+
+    public void setHostPlatform(HostPlatform platform) {
+        HostPlatform resolved = platform != null ? platform : HostPlatform.UNKNOWN;
+        if (this.hostPlatform == resolved) {
+            return;
+        }
+        this.hostPlatform = resolved;
+        resetView();
+        applyModifierKeyLabels(resolved.isMacOs());
+    }
+
+    private void applyModifierKeyLabels(boolean macOs) {
+        if (macOs) {
+            setModifierKey(fullLeftCtrlKey, "113", "⌃Ctrl");
+            setModifierKey(fullLeftWinKey, "57", "⌥Opt");
+            setModifierKey(fullLeftAltKey, "117", "⌘Cmd");
+            setModifierKey(fullRightAltKey, "118", "⌘Cmd");
+            setModifierKey(fullRightCtrlKey, "58", "⌥Opt");
+            setModifierKey(digitWinKey, "117", "⌘Cmd");
+            setModifierKey(digitCtrlKey, "113", "⌃Ctrl");
+            setModifierKey(digitAltKey, "57", "⌥Opt");
+        } else {
+            setModifierKey(fullLeftCtrlKey, "113", "Ctrl");
+            setModifierKey(fullLeftWinKey, "117", "Win");
+            setModifierKey(fullLeftAltKey, "57", "Alt");
+            setModifierKey(fullRightAltKey, "58", "Alt");
+            setModifierKey(fullRightCtrlKey, "114", "Ctrl");
+            setModifierKey(digitWinKey, "117", "Win");
+            setModifierKey(digitCtrlKey, "113", "Ctrl");
+            setModifierKey(digitAltKey, "57", "Alt");
+        }
+    }
+
+    private static void setModifierKey(TextView keyView, String tag, String label) {
+        if (keyView != null) {
+            keyView.setTag(tag);
+            keyView.setText(label);
         }
     }
 

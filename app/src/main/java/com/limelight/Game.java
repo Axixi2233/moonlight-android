@@ -1118,6 +1118,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 videoZoomController,
                 () -> virtualMouseOverlay.setImeVideoOffsetY(videoZoomController.getImeOffsetY())
         );
+        imeKeyboardExtensionController.setHostPlatform(hostPlatform);
         // EXTENSION DEVELOPMENT [EXT-IME-ACCESSORY-BAR] [MODIFIED] END
 
         // Initialize touch contexts
@@ -1221,6 +1222,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void initkeyBoardLayoutController(){
         keyBoardLayoutController=new KeyBoardLayoutController(controllerHandler,(FrameLayout)rootView, this,prefConfig);
+        keyBoardLayoutController.setHostPlatform(hostPlatform);
         keyBoardLayoutController.refreshLayout();
         keyBoardLayoutController.show();
         bringDsTouchpadToFront();
@@ -4503,6 +4505,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
             if (streamLoadingController != null) {
                 streamLoadingController.setHostPlatform(hostPlatform);
+            }
+            if (imeKeyboardExtensionController != null) {
+                imeKeyboardExtensionController.setHostPlatform(hostPlatform);
+            }
+            if (keyBoardLayoutController != null) {
+                final HostPlatform updatedPlatform = hostPlatform;
+                runOnUiThread(() -> {
+                    if (keyBoardLayoutController != null) {
+                        keyBoardLayoutController.setHostPlatform(updatedPlatform);
+                    }
+                });
             }
             logSessionInfo("HOST", "平台=" + hostPlatform.getWireValue()
                     + (starCoreVersion != null && !starCoreVersion.trim().isEmpty()

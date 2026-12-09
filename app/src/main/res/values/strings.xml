@@ -562,6 +562,9 @@
     <string name="home_host_view_apps">View apps</string>
     <string name="home_host_more">More actions for %1$s</string>
     <string name="home_host_source_starcore">StarCore</string>
+    <string name="function_mac_spotlight">Spotlight</string>
+    <string name="function_mac_force_quit">Force Quit</string>
+    <string name="function_mac_lock_screen">Lock Screen</string>
     <string name="home_host_source_sunshine">Sunshine</string>
     <string name="home_host_source_gamestream">GameStream</string>
     <string name="home_host_pair_paired">Paired</string>

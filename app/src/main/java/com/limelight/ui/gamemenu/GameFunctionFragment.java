@@ -7,6 +7,7 @@ import android.widget.TextView;
 
 import com.limelight.Game;
 import com.limelight.R;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuDialog;
 
 /**
@@ -23,7 +24,12 @@ public class GameFunctionFragment extends BaseGameMenuDialog implements View.OnC
     private ImageButton ibtn_back;
     private TextView tx_title;
 
+    public static final int ACTION_MAC_SPOTLIGHT = 100;
+    public static final int ACTION_MAC_FORCE_QUIT = 101;
+    public static final int ACTION_MAC_LOCK_SCREEN = 102;
+
     private String title;
+    private HostPlatform hostPlatform = HostPlatform.UNKNOWN;
 
     @Override
     public void bindView(View v) {
@@ -59,6 +65,19 @@ public class GameFunctionFragment extends BaseGameMenuDialog implements View.OnC
         v.findViewById(R.id.btn_display_2).setOnClickListener(this);
         v.findViewById(R.id.btn_display_3).setOnClickListener(this);
         v.findViewById(R.id.btn_display_4).setOnClickListener(this);
+
+        v.findViewById(R.id.btn_mac_clipboard_send).setOnClickListener(this);
+        v.findViewById(R.id.btn_mac_spotlight).setOnClickListener(this);
+        v.findViewById(R.id.btn_mac_force_quit).setOnClickListener(this);
+        v.findViewById(R.id.btn_mac_lock_screen).setOnClickListener(this);
+
+        boolean macOs = hostPlatform != null && hostPlatform.isMacOs();
+        v.findViewById(R.id.row_function_macos).setVisibility(macOs ? View.VISIBLE : View.GONE);
+        int windowsVisibility = macOs ? View.GONE : View.VISIBLE;
+        v.findViewById(R.id.row_function_displays).setVisibility(windowsVisibility);
+        v.findViewById(R.id.row_function_power).setVisibility(windowsVisibility);
+        v.findViewById(R.id.row_function_system).setVisibility(windowsVisibility);
+        v.findViewById(R.id.row_function_windows).setVisibility(windowsVisibility);
     }
 
     private void syncClipboard(boolean toPc) {
@@ -69,6 +88,10 @@ public class GameFunctionFragment extends BaseGameMenuDialog implements View.OnC
 
     public void setTitle(String title) {
         this.title = title;
+    }
+
+    public void setHostPlatform(HostPlatform hostPlatform) {
+        this.hostPlatform = hostPlatform != null ? hostPlatform : HostPlatform.UNKNOWN;
     }
 
     private onClick click;
@@ -98,8 +121,20 @@ public class GameFunctionFragment extends BaseGameMenuDialog implements View.OnC
             click.click("任务管理器",4);
             return;
         }
-        if(v.getId()==R.id.btn_clipboard_send){
+        if(v.getId()==R.id.btn_clipboard_send || v.getId()==R.id.btn_mac_clipboard_send){
             click.click("发送剪切板",5);
+            return;
+        }
+        if(v.getId()==R.id.btn_mac_spotlight){
+            click.click(getString(R.string.function_mac_spotlight), ACTION_MAC_SPOTLIGHT);
+            return;
+        }
+        if(v.getId()==R.id.btn_mac_force_quit){
+            click.click(getString(R.string.function_mac_force_quit), ACTION_MAC_FORCE_QUIT);
+            return;
+        }
+        if(v.getId()==R.id.btn_mac_lock_screen){
+            click.click(getString(R.string.function_mac_lock_screen), ACTION_MAC_LOCK_SCREEN);
             return;
         }
         if(v.getId()==R.id.btn_clipboard_open){
