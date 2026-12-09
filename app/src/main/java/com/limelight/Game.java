@@ -5846,9 +5846,24 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     public void toggleVirtualMouse() {
-        if (virtualMouseOverlay != null) {
-            virtualMouseOverlay.toggleEnabledForCurrentStream();
+        if (virtualMouseOverlay == null) {
+            return;
         }
+        if (!virtualMouseOverlay.isEnabledForCurrentStream()) {
+            if (multiGestureTouchpadController != null) {
+                Toast.makeText(this, R.string.virtual_mouse_blocked_multi_gesture_touchpad, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (disableMouseModel) {
+                Toast.makeText(this, R.string.virtual_mouse_blocked_mouse_disabled, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (getScreenMoveZoom()) {
+                Toast.makeText(this, R.string.virtual_mouse_blocked_screen_zoom, Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+        virtualMouseOverlay.toggleEnabledForCurrentStream();
     }
 
     private boolean isBackgroundReconnectCandidate(int errorCode) {
@@ -6268,6 +6283,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 if (conn != null) {
                     conn.sendMouseHScroll((byte) Math.max(Byte.MIN_VALUE,
                             Math.min(Byte.MAX_VALUE, ticks)));
+                }
+            }
+
+            @Override
+            public void sendHighResVerticalScroll(int amount) {
+                if (conn != null) {
+                    conn.sendMouseHighResScroll((short) Math.max(Short.MIN_VALUE,
+                            Math.min(Short.MAX_VALUE, amount)));
+                }
+            }
+
+            @Override
+            public void sendHighResHorizontalScroll(int amount) {
+                if (conn != null) {
+                    conn.sendMouseHighResHScroll((short) Math.max(Short.MIN_VALUE,
+                            Math.min(Short.MAX_VALUE, amount)));
                 }
             }
         });

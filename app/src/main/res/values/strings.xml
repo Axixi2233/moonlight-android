@@ -565,6 +565,9 @@
     <string name="function_mac_spotlight">Spotlight</string>
     <string name="function_mac_force_quit">Force Quit</string>
     <string name="function_mac_lock_screen">Lock Screen</string>
+    <string name="virtual_mouse_blocked_multi_gesture_touchpad">Switch out of multi-gesture touchpad mode before enabling Virtual Mouse.</string>
+    <string name="virtual_mouse_blocked_mouse_disabled">Mouse input is disabled; enable mouse mode first.</string>
+    <string name="virtual_mouse_blocked_screen_zoom">Turn off screen pan/zoom before enabling Virtual Mouse.</string>
     <string name="home_host_source_sunshine">Sunshine</string>
     <string name="home_host_source_gamestream">GameStream</string>
     <string name="home_host_pair_paired">Paired</string>

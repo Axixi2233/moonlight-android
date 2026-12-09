@@ -412,6 +412,9 @@
     <string name="function_mac_spotlight">聚焦搜索</string>
     <string name="function_mac_force_quit">强制退出</string>
     <string name="function_mac_lock_screen">锁定屏幕</string>
+    <string name="virtual_mouse_blocked_multi_gesture_touchpad">当前处于多指触控板模式，请先切换触控模式后再开启虚拟鼠标</string>
+    <string name="virtual_mouse_blocked_mouse_disabled">当前已禁用鼠标模式，请先启用鼠标后再开启虚拟鼠标</string>
+    <string name="virtual_mouse_blocked_screen_zoom">当前处于画面缩放/移动模式，请先关闭后再开启虚拟鼠标</string>
     <string name="home_host_source_sunshine">Sunshine</string>
     <string name="home_host_source_gamestream">GameStream</string>
     <string name="home_host_pair_paired">已配对</string>

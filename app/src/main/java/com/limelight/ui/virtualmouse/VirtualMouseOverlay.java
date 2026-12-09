@@ -37,6 +37,7 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
     private static final int TARGET_CLOSE = 6;
 
     private static final long WHEEL_LONG_PRESS_MS = 350L;
+    private static final float WHEEL_DELTA = 120f;
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -78,10 +79,12 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
     private float closeGap;
     private float wheelWidth;
     private float wheelHeight;
+    private float wheelHitPadding;
     private float pointerWidth;
     private float pointerHeight;
     private float pointerEdgeMargin;
     private float scrollDeadZone;
+    private float directScrollPxPerNotch;
     private float minimumHitSize;
 
     private float compactCenterX;
@@ -102,8 +105,15 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
     private float wheelOriginY;
     private float wheelCurrentX;
     private float wheelCurrentY;
+    private float wheelLastX;
+    private float wheelLastY;
     private float wheelMaximumDistance;
+    private float wheelScrollRemainderX;
+    private float wheelScrollRemainderY;
+    private boolean wheelPressed;
+    private boolean wheelDirectScrolling;
     private boolean wheelLongPressTriggered;
+    private boolean closePressed;
 
     private float crossCenterX;
     private float crossCenterY;
@@ -117,6 +127,7 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
         @Override
         public void run() {
             if (controller == null || wheelPointerId == MotionEvent.INVALID_POINTER_ID
+                    || wheelDirectScrolling
                     || pointerTargets.get(wheelPointerId, TARGET_NONE) != TARGET_WHEEL) {
                 return;
             }
@@ -180,6 +191,9 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
         else {
             bringToFront();
             controller.enable();
+            updateGeometry();
+            getBaseVideoRect();
+            controller.resendCurrentAbsolutePosition(baseVideoRect.width(), baseVideoRect.height());
         }
     }
 
@@ -428,13 +442,21 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
                 break;
             case TARGET_WHEEL:
                 wheelPointerId = pointerId;
-                wheelOriginX = wheelCurrentX = x;
-                wheelOriginY = wheelCurrentY = y;
+                wheelOriginX = wheelCurrentX = wheelLastX = x;
+                wheelOriginY = wheelCurrentY = wheelLastY = y;
                 wheelMaximumDistance = 0f;
+                wheelScrollRemainderX = 0f;
+                wheelScrollRemainderY = 0f;
+                wheelPressed = true;
+                wheelDirectScrolling = false;
                 wheelLongPressTriggered = false;
                 handler.postDelayed(wheelLongPressRunnable, WHEEL_LONG_PRESS_MS);
+                invalidate();
                 break;
             case TARGET_CLOSE:
+                closePressed = true;
+                invalidate();
+                break;
             default:
                 break;
         }
@@ -481,13 +503,56 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
                         wheelCurrentY = y;
                         wheelMaximumDistance = Math.max(wheelMaximumDistance,
                                 (float) Math.hypot(x - wheelOriginX, y - wheelOriginY));
-                        if (wheelLongPressTriggered) {
+                        if (!wheelLongPressTriggered && !wheelDirectScrolling
+                                && wheelMaximumDistance > touchSlop) {
+                            handler.removeCallbacks(wheelLongPressRunnable);
+                            wheelDirectScrolling = true;
+                            wheelLastX = wheelOriginX;
+                            wheelLastY = wheelOriginY;
+                        }
+                        if (wheelDirectScrolling) {
+                            handleDirectWheelDrag(x, y);
+                        }
+                        else if (wheelLongPressTriggered) {
                             updateScrollDirection(x, y);
                         }
                     }
                     break;
+                case TARGET_CLOSE: {
+                    boolean inside = closeHitRect.contains(x, y);
+                    if (closePressed != inside) {
+                        closePressed = inside;
+                        invalidate();
+                    }
+                    break;
+                }
                 default:
                     break;
+            }
+        }
+    }
+
+    private void handleDirectWheelDrag(float x, float y) {
+        float dx = x - wheelLastX;
+        float dy = y - wheelLastY;
+        wheelLastX = x;
+        wheelLastY = y;
+
+        float unitsPerPx = WHEEL_DELTA / Math.max(directScrollPxPerNotch, 1f);
+        if (Math.abs(dy) >= Math.abs(dx)) {
+            wheelScrollRemainderY += -dy * unitsPerPx;
+            int verticalAmount = (int) wheelScrollRemainderY;
+            if (verticalAmount != 0) {
+                wheelScrollRemainderY -= verticalAmount;
+                controller.sendHighResScroll(verticalAmount, 0);
+            }
+        }
+        else {
+            wheelScrollRemainderX += dx * unitsPerPx;
+            int horizontalAmount = (int) wheelScrollRemainderX;
+            if (horizontalAmount != 0) {
+                wheelScrollRemainderX -= horizontalAmount;
+                controller.sendHighResScroll(0, horizontalAmount);
             }
         }
     }
@@ -527,21 +592,28 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
                 if (pointerId == wheelPointerId) {
                     handler.removeCallbacks(wheelLongPressRunnable);
                     wheelPointerId = MotionEvent.INVALID_POINTER_ID;
+                    wheelPressed = false;
                     if (wheelLongPressTriggered) {
                         controller.endDirectionalScroll();
                     }
-                    else if (!cancelled && wheelMaximumDistance <= touchSlop) {
-                        performClick();
+                    else if (!wheelDirectScrolling && !cancelled && wheelMaximumDistance <= touchSlop) {
                         controller.clickMiddleButton();
                     }
+                    wheelDirectScrolling = false;
                     wheelLongPressTriggered = false;
+                    wheelScrollRemainderX = 0f;
+                    wheelScrollRemainderY = 0f;
+                    invalidate();
                 }
                 break;
             case TARGET_CLOSE:
+                closePressed = false;
                 if (!cancelled && closeHitRect.contains(x, y)) {
-                    performClick();
                     clearLocalGestureTracking();
                     controller.collapse();
+                }
+                else {
+                    invalidate();
                 }
                 break;
             default:
@@ -583,28 +655,39 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
         pointerAreaPointerId = MotionEvent.INVALID_POINTER_ID;
         pointerAreaPressed = false;
         wheelPointerId = MotionEvent.INVALID_POINTER_ID;
+        wheelPressed = false;
+        wheelDirectScrolling = false;
         wheelLongPressTriggered = false;
+        wheelScrollRemainderX = 0f;
+        wheelScrollRemainderY = 0f;
+        closePressed = false;
         compactDragging = false;
     }
 
     private void updateScrollDirection(float x, float y) {
         float dx = x - wheelOriginX;
         float dy = y - wheelOriginY;
+        float distance = (float) Math.hypot(dx, dy);
         VirtualMouseState.ScrollDirection direction;
-        if (Math.hypot(dx, dy) < scrollDeadZone) {
+        float intensity = 0f;
+        if (distance < scrollDeadZone) {
             direction = VirtualMouseState.ScrollDirection.NONE;
         }
-        else if (Math.abs(dx) > Math.abs(dy)) {
-            direction = dx < 0
-                    ? VirtualMouseState.ScrollDirection.LEFT
-                    : VirtualMouseState.ScrollDirection.RIGHT;
-        }
         else {
-            direction = dy < 0
-                    ? VirtualMouseState.ScrollDirection.UP
-                    : VirtualMouseState.ScrollDirection.DOWN;
+            float maxTravel = Math.max(crossSize * 0.55f, 1f);
+            intensity = clamp((distance - scrollDeadZone) / maxTravel, 0f, 1f);
+            if (Math.abs(dx) > Math.abs(dy)) {
+                direction = dx < 0
+                        ? VirtualMouseState.ScrollDirection.LEFT
+                        : VirtualMouseState.ScrollDirection.RIGHT;
+            }
+            else {
+                direction = dy < 0
+                        ? VirtualMouseState.ScrollDirection.UP
+                        : VirtualMouseState.ScrollDirection.DOWN;
+            }
         }
-        controller.setScrollDirection(direction);
+        controller.setScrollDirection(direction, intensity);
     }
 
     private void updateGeometry() {
@@ -632,13 +715,14 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
 
         float leftInset = pointerEdgeMargin;
         float topInset = pointerEdgeMargin;
-        float rightInset = pointerPanelGap + panelWidth + closeGap + closeSize;
-        float bottomInset = panelVerticalGap + panelHeight;
-        safeRect.set(leftInset, topInset, getWidth() - rightInset, getHeight() - bottomInset);
+        float rightInset = pointerPanelGap + panelWidth + closeGap + closeSize + pointerEdgeMargin;
+        float bottomInset = panelVerticalGap + panelHeight + pointerEdgeMargin;
+        float visibleBottom = Math.max(topInset + dp(32), getHeight() + Math.min(0f, imeVideoOffsetY));
+        safeRect.set(leftInset, topInset, getWidth() - rightInset, visibleBottom - bottomInset);
         if (safeRect.width() < dp(32) || safeRect.height() < dp(32)) {
             float fallbackInset = dp(28);
             safeRect.set(fallbackInset, fallbackInset,
-                    getWidth() - fallbackInset, getHeight() - fallbackInset);
+                    getWidth() - fallbackInset, Math.max(fallbackInset + dp(32), visibleBottom - fallbackInset));
         }
 
         float offsetX = 0f;
@@ -686,13 +770,15 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
         float wheelLeft = panelRect.centerX() - wheelWidth * 0.5f;
         float wheelTop = panelRect.top + (upperHeight - wheelHeight) * 0.5f;
         wheelRect.set(wheelLeft, wheelTop, wheelLeft + wheelWidth, wheelTop + wheelHeight);
-        setCenteredMinimumHitRect(wheelHitRect, wheelRect.centerX(), wheelRect.centerY(),
-                Math.max(wheelWidth, minimumHitSize), Math.max(wheelHeight, minimumHitSize));
+        // Keep the wheel hit target tight to the drawn wheel so left/right buttons retain generous width.
+        wheelHitRect.set(wheelRect.left - wheelHitPadding, wheelRect.top - wheelHitPadding,
+                wheelRect.right + wheelHitPadding, wheelRect.bottom + wheelHitPadding);
 
         closeRect.set(panelRect.right + closeGap, panelRect.top,
                 panelRect.right + closeGap + closeSize, panelRect.top + closeSize);
         setCenteredMinimumHitRect(closeHitRect, closeRect.centerX(), closeRect.centerY(),
                 minimumHitSize, minimumHitSize);
+        closeHitRect.left = Math.max(closeHitRect.left, panelRect.right);
     }
 
     private void getBaseVideoRect() {
@@ -756,20 +842,22 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
         float shortestDp = Math.min(width, height) / Math.max(density, 0.01f);
         boolean spacious = shortestDp >= 600f;
         compactSize = dp(spacious ? 44 : 38);
-        panelWidth = dp(spacious ? 104 : 84);
-        panelHeight = dp(spacious ? 120 : 96);
+        panelWidth = dp(spacious ? 112 : 96);
+        panelHeight = dp(spacious ? 124 : 104);
         crossSize = dp(spacious ? 112 : 92);
-        pointerPanelGap = dp(spacious ? 26 : 20);
-        panelVerticalGap = dp(3);
+        pointerPanelGap = dp(spacious ? 24 : 18);
+        panelVerticalGap = dp(4);
         closeSize = dp(spacious ? 28 : 26);
-        closeGap = dp(4);
-        wheelWidth = dp(spacious ? 28 : 22);
-        wheelHeight = dp(spacious ? 46 : 36);
+        closeGap = dp(5);
+        wheelWidth = dp(spacious ? 26 : 22);
+        wheelHeight = dp(spacious ? 46 : 38);
+        wheelHitPadding = dp(3);
         pointerWidth = dp(spacious ? 24 : 20);
         pointerHeight = dp(spacious ? 29 : 25);
         pointerEdgeMargin = dp(4);
-        scrollDeadZone = dp(22);
-        minimumHitSize = dp(44);
+        scrollDeadZone = dp(20);
+        directScrollPxPerNotch = dp(24);
+        minimumHitSize = dp(40);
         strokePaint.setStrokeWidth(dp(1));
         iconPaint.setStrokeWidth(dp(1.8f));
     }
@@ -780,6 +868,7 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
         canvas.drawOval(compactRect, fillPaint);
         canvas.drawOval(compactRect, strokePaint);
 
+        iconPaint.setColor(Color.argb(0xF2, 0xF4, 0xF1, 0xFF));
         float iconWidth = compactSize * 0.42f;
         float iconHeight = compactSize * 0.56f;
         mouseIconRect.set(compactCenterX - iconWidth * 0.5f,
@@ -794,20 +883,22 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
     private void drawExpanded(Canvas canvas) {
         drawPointer(canvas);
 
-        fillPaint.setColor(Color.argb(0xC2, 0xC7, 0xC2, 0xED));
+        boolean active = controller.isLeftPressed() || controller.isRightPressed()
+                || pointerAreaPressed || wheelPressed || closePressed;
+        fillPaint.setColor(Color.argb(active ? 0xC8 : 0xA8, 0xC7, 0xC2, 0xED));
         strokePaint.setColor(Color.argb(0xAD, 0xEB, 0xE6, 0xFF));
         canvas.drawRoundRect(panelRect, dp(13), dp(13), fillPaint);
 
         if (controller.isLeftPressed()) {
-            fillPaint.setColor(Color.argb(0x4D, 0x80, 0x73, 0xF0));
+            fillPaint.setColor(Color.argb(0x5A, 0x80, 0x73, 0xF0));
             canvas.drawRoundRect(leftButtonRect, dp(13), dp(13), fillPaint);
         }
         if (controller.isRightPressed()) {
-            fillPaint.setColor(Color.argb(0x4D, 0x80, 0x73, 0xF0));
+            fillPaint.setColor(Color.argb(0x5A, 0x80, 0x73, 0xF0));
             canvas.drawRoundRect(rightButtonRect, dp(13), dp(13), fillPaint);
         }
         if (pointerAreaPressed) {
-            fillPaint.setColor(Color.argb(0x4D, 0x80, 0x73, 0xF0));
+            fillPaint.setColor(Color.argb(0x5A, 0x80, 0x73, 0xF0));
             canvas.drawRoundRect(pointerAreaRect, dp(10), dp(10), fillPaint);
         }
 
@@ -818,9 +909,24 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
         canvas.drawLine(panelRect.left, pointerAreaRect.top,
                 panelRect.right, pointerAreaRect.top, strokePaint);
 
-        fillPaint.setColor(Color.argb(0xD6, 0x26, 0x24, 0x30));
+        // Subtle grip dots inside the pointer-move area.
+        fillPaint.setColor(Color.argb(0x88, 0x3D, 0x37, 0x59));
+        float dotRadius = dp(1.8f);
+        float dotSpacing = dp(7.5f);
+        float gripY = pointerAreaRect.centerY();
+        canvas.drawCircle(pointerAreaRect.centerX() - dotSpacing, gripY, dotRadius, fillPaint);
+        canvas.drawCircle(pointerAreaRect.centerX(), gripY, dotRadius, fillPaint);
+        canvas.drawCircle(pointerAreaRect.centerX() + dotSpacing, gripY, dotRadius, fillPaint);
+
+        fillPaint.setColor(wheelPressed
+                ? Color.argb(0xEE, 0x80, 0x73, 0xF0)
+                : Color.argb(0xD6, 0x26, 0x24, 0x30));
         canvas.drawRoundRect(wheelRect, wheelRect.width() * 0.5f,
                 wheelRect.width() * 0.5f, fillPaint);
+
+        fillPaint.setColor(closePressed
+                ? Color.argb(0xEE, 0x80, 0x73, 0xF0)
+                : Color.argb(0xD6, 0x26, 0x24, 0x30));
         canvas.drawOval(closeRect, fillPaint);
 
         iconPaint.setColor(Color.argb(0xF2, 0xF4, 0xF1, 0xFF));
@@ -852,6 +958,9 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
     }
 
     private void drawDirectionScroll(Canvas canvas) {
+        // Keep the cursor visible so users can see which scrollable pane receives wheel events.
+        drawPointer(canvas);
+
         float radius = crossSize * 0.5f;
         crossRect.set(crossCenterX - radius, crossCenterY - radius,
                 crossCenterX + radius, crossCenterY + radius);

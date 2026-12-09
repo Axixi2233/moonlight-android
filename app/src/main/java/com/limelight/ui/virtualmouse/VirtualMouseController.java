@@ -12,16 +12,45 @@ public final class VirtualMouseController {
         void onVirtualMouseStateChanged();
     }
 
+    interface Scheduler {
+        void postDelayed(Runnable action, long delayMs);
+
+        void removeCallbacks(Runnable action);
+
+        void clearAll();
+    }
+
+    private static final class MainLooperScheduler implements Scheduler {
+        private final Handler handler = new Handler(Looper.getMainLooper());
+
+        @Override
+        public void postDelayed(Runnable action, long delayMs) {
+            handler.postDelayed(action, delayMs);
+        }
+
+        @Override
+        public void removeCallbacks(Runnable action) {
+            handler.removeCallbacks(action);
+        }
+
+        @Override
+        public void clearAll() {
+            handler.removeCallbacksAndMessages(null);
+        }
+    }
+
     private static final long MIDDLE_CLICK_DURATION_MS = 80L;
-    private static final long SCROLL_REPEAT_INTERVAL_MS = 100L;
+    static final long SCROLL_REPEAT_SLOW_MS = 125L;
+    static final long SCROLL_REPEAT_FAST_MS = 45L;
 
     private final VirtualMouseState state = new VirtualMouseState();
     private final RemoteMouseSink sink;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Scheduler scheduler;
 
     private Listener listener;
     private int middleClickGeneration;
     private Runnable pendingMiddleRelease;
+    private long scrollRepeatIntervalMs = SCROLL_REPEAT_SLOW_MS;
 
     private final Runnable scrollRepeater = new Runnable() {
         @Override
@@ -33,12 +62,17 @@ public final class VirtualMouseController {
             }
 
             sendScrollTick(state.activeScrollDirection);
-            handler.postDelayed(this, SCROLL_REPEAT_INTERVAL_MS);
+            scheduler.postDelayed(this, scrollRepeatIntervalMs);
         }
     };
 
     public VirtualMouseController(RemoteMouseSink sink) {
+        this(sink, new MainLooperScheduler());
+    }
+
+    VirtualMouseController(RemoteMouseSink sink, Scheduler scheduler) {
         this.sink = sink;
+        this.scheduler = scheduler;
     }
 
     void setListener(Listener listener) {
@@ -88,7 +122,7 @@ public final class VirtualMouseController {
     void enable() {
         cancelActiveInteractions();
         state.enabledForCurrentStream = true;
-        state.mode = VirtualMouseState.Mode.COMPACT;
+        state.mode = VirtualMouseState.Mode.EXPANDED;
         notifyStateChanged();
     }
 
@@ -191,7 +225,21 @@ public final class VirtualMouseController {
                 releaseButton(RemoteMouseSink.Button.MIDDLE);
             }
         };
-        handler.postDelayed(pendingMiddleRelease, MIDDLE_CLICK_DURATION_MS);
+        scheduler.postDelayed(pendingMiddleRelease, MIDDLE_CLICK_DURATION_MS);
+    }
+
+    void sendHighResScroll(int verticalAmount, int horizontalAmount) {
+        if (!canSendInput()
+                || (state.mode != VirtualMouseState.Mode.EXPANDED
+                        && state.mode != VirtualMouseState.Mode.DIRECTION_SCROLL)) {
+            return;
+        }
+        if (verticalAmount != 0) {
+            sink.sendHighResVerticalScroll(verticalAmount);
+        }
+        if (horizontalAmount != 0) {
+            sink.sendHighResHorizontalScroll(horizontalAmount);
+        }
     }
 
     boolean beginDirectionalScroll() {
@@ -201,23 +249,40 @@ public final class VirtualMouseController {
         cancelPendingMiddleRelease();
         state.mode = VirtualMouseState.Mode.DIRECTION_SCROLL;
         state.activeScrollDirection = VirtualMouseState.ScrollDirection.NONE;
+        scrollRepeatIntervalMs = SCROLL_REPEAT_SLOW_MS;
         notifyStateChanged();
         return true;
     }
 
     void setScrollDirection(VirtualMouseState.ScrollDirection direction) {
-        if (!canSendInput() || state.mode != VirtualMouseState.Mode.DIRECTION_SCROLL
-                || direction == state.activeScrollDirection) {
+        setScrollDirection(direction, 0.5f);
+    }
+
+    void setScrollDirection(VirtualMouseState.ScrollDirection direction, float intensity) {
+        if (!canSendInput() || state.mode != VirtualMouseState.Mode.DIRECTION_SCROLL) {
             return;
         }
 
-        handler.removeCallbacks(scrollRepeater);
+        long nextIntervalMs = resolveScrollRepeatIntervalMs(intensity);
+        if (direction == state.activeScrollDirection) {
+            scrollRepeatIntervalMs = nextIntervalMs;
+            return;
+        }
+
+        scheduler.removeCallbacks(scrollRepeater);
         state.activeScrollDirection = direction;
+        scrollRepeatIntervalMs = nextIntervalMs;
         if (direction != VirtualMouseState.ScrollDirection.NONE) {
             sendScrollTick(direction);
-            handler.postDelayed(scrollRepeater, SCROLL_REPEAT_INTERVAL_MS);
+            scheduler.postDelayed(scrollRepeater, scrollRepeatIntervalMs);
         }
         notifyStateChanged();
+    }
+
+    static long resolveScrollRepeatIntervalMs(float intensity) {
+        float clamped = clamp(intensity, 0f, 1f);
+        return Math.round(SCROLL_REPEAT_SLOW_MS
+                - clamped * (SCROLL_REPEAT_SLOW_MS - SCROLL_REPEAT_FAST_MS));
     }
 
     void endDirectionalScroll() {
@@ -244,7 +309,7 @@ public final class VirtualMouseController {
 
     void destroy() {
         disable();
-        handler.removeCallbacksAndMessages(null);
+        scheduler.clearAll();
         listener = null;
     }
 
@@ -271,10 +336,10 @@ public final class VirtualMouseController {
                 sink.sendVerticalScroll(-1);
                 break;
             case LEFT:
-                sink.sendHorizontalScroll(1);
+                sink.sendHorizontalScroll(-1);
                 break;
             case RIGHT:
-                sink.sendHorizontalScroll(-1);
+                sink.sendHorizontalScroll(1);
                 break;
             case NONE:
             default:
@@ -283,14 +348,15 @@ public final class VirtualMouseController {
     }
 
     private void stopDirectionalScroll() {
-        handler.removeCallbacks(scrollRepeater);
+        scheduler.removeCallbacks(scrollRepeater);
         state.activeScrollDirection = VirtualMouseState.ScrollDirection.NONE;
+        scrollRepeatIntervalMs = SCROLL_REPEAT_SLOW_MS;
     }
 
     private void cancelPendingMiddleRelease() {
         middleClickGeneration++;
         if (pendingMiddleRelease != null) {
-            handler.removeCallbacks(pendingMiddleRelease);
+            scheduler.removeCallbacks(pendingMiddleRelease);
             pendingMiddleRelease = null;
         }
     }

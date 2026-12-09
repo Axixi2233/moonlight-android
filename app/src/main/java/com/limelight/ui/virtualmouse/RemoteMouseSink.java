@@ -17,4 +17,8 @@ public interface RemoteMouseSink {
     void sendVerticalScroll(int ticks);
 
     void sendHorizontalScroll(int ticks);
+
+    void sendHighResVerticalScroll(int amount);
+
+    void sendHighResHorizontalScroll(int amount);
 }
