@@ -128,6 +128,7 @@ final class SettingsProfileKeys {
         "seekbar_bitrate",
         "seekbar_bitrate_kbps",
         "seekbar_deadzone",
+        "seekbar_decode_frame_queue",
         "seekbar_keyboard_axi_height",
         "seekbar_keyboard_axi_opacity",
         "seekbar_mouse_touchpad_sensitivity_x_opacity",

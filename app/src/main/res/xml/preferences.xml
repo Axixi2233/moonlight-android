@@ -53,6 +53,18 @@
             android:summary="@string/summary_frame_pacing"
             android:defaultValue="latency" />
 
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_decode_frame_queue"
+            android:dialogMessage="@string/summary_decode_frame_queue"
+            seekbar:min="1"
+            seekbar:step="1"
+            seekbar:keyStep="1"
+            android:max="5"
+            android:defaultValue="2"
+            android:summary="@string/summary_decode_frame_queue"
+            android:text="@string/suffix_decode_frame_queue"
+            android:title="@string/title_decode_frame_queue" />
+
         <CheckBoxPreference
             android:key="enable_lowLatency_experiment"
             android:title="优化解码低延迟模式(Beta)"

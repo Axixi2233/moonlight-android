@@ -6,6 +6,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Queue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -130,7 +131,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private long firstPerfStatsTimestamp;
     private LinkedBlockingQueue<Integer> outputBufferQueue = new LinkedBlockingQueue<>();
-    private static final int OUTPUT_BUFFER_QUEUE_LIMIT = 2;
+    private final int outputBufferQueueLimit;
     private long lastRenderedFrameTimeNanos;
     private HandlerThread choreographerHandlerThread;
     private Handler choreographerHandler;
@@ -349,6 +350,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.consecutiveCrashCount = consecutiveCrashCount;
         this.glRenderer = glRenderer;
         this.perfListener = perfListener;
+        this.outputBufferQueueLimit = PreferenceConfiguration.normalizeDecodeFrameQueue(
+                prefs != null ? prefs.decodeFrameQueue : PreferenceConfiguration.DEFAULT_DECODE_FRAME_QUEUE);
         this.forceImmediateRendering = MediaCodecHelper.shouldApplyXiaomiXringO1Optimizations(prefs);
         if (forceImmediateRendering) {
             LimeLog.info("Using Xiaomi Xring O1 immediate rendering path");
@@ -1120,6 +1123,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         // We use a separate thread to avoid any main thread delays from delaying rendering
+        LimeLog.info("Starting Choreographer thread with decode frame queue limit: " + outputBufferQueueLimit);
         choreographerHandlerThread = new HandlerThread("Video - Choreographer", Process.THREAD_PRIORITY_DEFAULT + Process.THREAD_PRIORITY_MORE_FAVORABLE);
         choreographerHandlerThread.start();
 
@@ -1131,6 +1135,22 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 Choreographer.getInstance().postFrameCallback(MediaCodecDecoderRenderer.this);
             }
         });
+    }
+
+    interface OutputBufferDropper {
+        void releaseDropped(int bufferIndex);
+    }
+
+    static void enqueueOutputBuffer(Queue<Integer> queue, int limit, int bufferIndex, OutputBufferDropper dropper) {
+        int safeLimit = PreferenceConfiguration.normalizeDecodeFrameQueue(limit);
+        while (queue.size() >= safeLimit) {
+            Integer droppedBuffer = queue.poll();
+            if (droppedBuffer == null) {
+                break;
+            }
+            dropper.releaseDropped(droppedBuffer);
+        }
+        queue.add(bufferIndex);
     }
 
     private void startRendererThread()
@@ -1199,23 +1219,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 // For balanced frame pacing case, the Choreographer callback will handle rendering.
                                 // We just put all frames into the output buffer queue and let it handle things.
 
-                                // Discard the oldest buffer if we've exceeded our limit.
+                                // Discard oldest buffered frames if we've reached our limit.
                                 //
-                                // NB: We have to do this on the producer side because the consumer may not
-                                // run for a while (if there is a huge mismatch between stream FPS and display
-                                // refresh rate).
-                                if (outputBufferQueue.size() == OUTPUT_BUFFER_QUEUE_LIMIT) {
-                                    try {
-                                        videoDecoder.releaseOutputBuffer(outputBufferQueue.take(), false);
-                                    } catch (InterruptedException e) {
-                                        // We're shutting down, so we can just drop this buffer on the floor
-                                        // and it will be reclaimed when the codec is released.
-                                        return;
-                                    }
-                                }
-
-                                // Add this buffer
-                                outputBufferQueue.add(lastIndex);
+                                // NB: Use non-blocking poll() rather than take() so a concurrent
+                                // consumer poll() (for example when limit == 1 or when draining on
+                                // backgrounding) can never deadlock the sole producer thread.
+                                enqueueOutputBuffer(outputBufferQueue, outputBufferQueueLimit, lastIndex,
+                                        droppedIndex -> videoDecoder.releaseOutputBuffer(droppedIndex, false));
                             }
 
                             // MediaCodec returns the Java monotonic timestamp that we supplied with
@@ -2147,6 +2157,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             str += "Average end-to-end client latency: "+renderer.getAverageEndToEndLatency()+"ms"+DELIMITER;
             str += "Average hardware decoder latency: "+renderer.getAverageDecoderLatency()+"ms"+DELIMITER;
             str += "Frame pacing mode: "+renderer.prefs.framePacing+DELIMITER;
+            str += "Decode frame queue limit: "+renderer.outputBufferQueueLimit+DELIMITER;
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 if (originalException instanceof CodecException) {

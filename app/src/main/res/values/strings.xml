@@ -417,6 +417,9 @@
 
     <string name="title_frame_pacing">Video frame pacing</string>
     <string name="summary_frame_pacing">Specify how to balance video latency and smoothness</string>
+    <string name="title_decode_frame_queue">Decode frame queue</string>
+    <string name="summary_decode_frame_queue">Max decoded frames queued before rendering in Balanced mode (default 2). Higher values (3–4) improve high-FPS WAN smoothness with added latency; 4–5 may stall some decoders, and 1 increases frame drops.</string>
+    <string name="suffix_decode_frame_queue">frames</string>
     <string name="pacing_latency">Prefer lowest latency</string>
     <string name="pacing_balanced">Balanced</string>
     <string name="pacing_balanced_alt">Balanced with FPS limit</string>

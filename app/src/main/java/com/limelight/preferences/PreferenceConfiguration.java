@@ -127,7 +127,8 @@ public class PreferenceConfiguration {
     static final String TOUCHSCREEN_TRACKPAD_PREF_STRING = "checkbox_touchscreen_trackpad";
     private static final String TOUCH_STUTTER_COMPATIBILITY_PREF_STRING = "checkbox_touch_stutter_compatibility";
     private static final String LATENCY_TOAST_PREF_STRING = "checkbox_enable_post_stream_toast";
-    private static final String FRAME_PACING_PREF_STRING = "frame_pacing";
+    public static final String FRAME_PACING_PREF_STRING = "frame_pacing";
+    public static final String DECODE_FRAME_QUEUE_PREF_STRING = "seekbar_decode_frame_queue";
     public static final String ENABLE_XIAOMI_XRING_O1_OPTIMIZATION_PREF_STRING = "checkbox_enable_xiaomi_xring_o1_optimization";
     private static final String ABSOLUTE_MOUSE_MODE_PREF_STRING = "checkbox_absolute_mouse_mode";
     private static final String ENABLE_AUDIO_FX_PREF_STRING = "checkbox_enable_audiofx";
@@ -202,6 +203,9 @@ public class PreferenceConfiguration {
     private static final String DEFAULT_AUDIO_CONFIG = "2"; // Stereo
     private static final boolean DEFAULT_LATENCY_TOAST = false;
     private static final String DEFAULT_FRAME_PACING = "latency";
+    public static final int DEFAULT_DECODE_FRAME_QUEUE = 2;
+    public static final int MIN_DECODE_FRAME_QUEUE = 1;
+    public static final int MAX_DECODE_FRAME_QUEUE = 5;
     private static final boolean DEFAULT_ENABLE_XIAOMI_XRING_O1_OPTIMIZATION = false;
     private static final boolean DEFAULT_ABSOLUTE_MOUSE_MODE = false;
     private static final boolean DEFAULT_ENABLE_AUDIO_FX = false;
@@ -346,6 +350,7 @@ public class PreferenceConfiguration {
     public boolean touchscreenTrackpad;
     public MoonBridge.AudioConfiguration audioConfiguration;
     public int framePacing;
+    public int decodeFrameQueue;
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean enableAudioHaptics;
@@ -714,6 +719,14 @@ public class PreferenceConfiguration {
         }
     }
 
+    public static boolean isBalancedFramePacingValue(String value) {
+        return "balanced".equals(value);
+    }
+
+    public static int normalizeDecodeFrameQueue(int value) {
+        return Math.max(MIN_DECODE_FRAME_QUEUE, Math.min(MAX_DECODE_FRAME_QUEUE, value));
+    }
+
     private static int getFramePacingValue(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
 
@@ -955,6 +968,8 @@ public class PreferenceConfiguration {
 
         config.videoFormat = getVideoFormatValue(context);
         config.framePacing = getFramePacingValue(context);
+        config.decodeFrameQueue = normalizeDecodeFrameQueue(
+                prefs.getInt(DECODE_FRAME_QUEUE_PREF_STRING, DEFAULT_DECODE_FRAME_QUEUE));
 
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 

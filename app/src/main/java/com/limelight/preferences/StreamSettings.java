@@ -264,6 +264,8 @@ public class StreamSettings extends Activity {
         private ListPreference fsrTargetPreference;
         private Preference fsrSharpnessPreference;
         private Preference fsrHdrOutputPreference;
+        private ListPreference framePacingPreference;
+        private Preference decodeFrameQueuePreference;
 
         private void setValue(String preferenceKey, String value) {
             ListPreference pref = (ListPreference) findPreference(preferenceKey);
@@ -353,6 +355,15 @@ public class StreamSettings extends Activity {
             fsrTargetPreference.setEnabled(glesRendering);
             fsrSharpnessPreference.setEnabled(fsrEnabled);
             fsrHdrOutputPreference.setEnabled(fsrEnabled);
+        }
+
+        private void updateFramePacingPreferenceState(String framePacingValue) {
+            if (decodeFrameQueuePreference == null) {
+                return;
+            }
+            boolean balanced = PreferenceConfiguration.isBalancedFramePacingValue(framePacingValue);
+            setBasicPreferenceVisible(decodeFrameQueuePreference, balanced);
+            decodeFrameQueuePreference.setEnabled(balanced);
         }
 
         private void addNativeResolutionEntry(int nativeWidth, int nativeHeight, boolean insetsRemoved, boolean portrait) {
@@ -562,6 +573,18 @@ public class StreamSettings extends Activity {
                 fsrTargetPreference.setOnPreferenceChangeListener((preference, newValue) -> {
                     updateVideoRenderPreferenceState(videoRenderModePref.getValue(),
                             stereo3dModePreference.getValue(), String.valueOf(newValue));
+                    return true;
+                });
+            }
+
+            framePacingPreference = (ListPreference) findPreference(
+                    PreferenceConfiguration.FRAME_PACING_PREF_STRING);
+            decodeFrameQueuePreference = findPreference(
+                    PreferenceConfiguration.DECODE_FRAME_QUEUE_PREF_STRING);
+            if (framePacingPreference != null && decodeFrameQueuePreference != null) {
+                updateFramePacingPreferenceState(framePacingPreference.getValue());
+                framePacingPreference.setOnPreferenceChangeListener((preference, newValue) -> {
+                    updateFramePacingPreferenceState(String.valueOf(newValue));
                     return true;
                 });
             }
