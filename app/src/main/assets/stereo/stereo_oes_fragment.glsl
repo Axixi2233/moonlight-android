@@ -42,9 +42,8 @@ bool mapEyeUv(vec2 eyeUv, out vec2 sourceUv) {
         sourceUv.y = (eyeUv.y - top) / heightFraction;
     }
 
-    // Reserve a little horizontal room for parallax without changing vertical
-    // geometry. Scaling Y here makes the top and bottom look pulled inward in AR.
-    sourceUv.x = (sourceUv.x - 0.5) * 0.965 + 0.5;
+    // Keep full horizontal and vertical frame geometry to match the AI stereo
+    // compositor without cropping HUD edges or jumping on fallback transitions.
     return true;
 }
 
@@ -104,7 +103,9 @@ void main() {
     if (uSwapEyes > 0.5) {
         eyeSign = -eyeSign;
     }
-    sourceUv.x += eyeSign * (depth - uConvergence) * uDepthStrength;
-    sourceUv.x = clamp(sourceUv.x, 0.002, 0.998);
+    float edgeDist = min(sourceUv.x, 1.0 - sourceUv.x);
+    float edgeTaper = smoothstep(0.0, 0.015, edgeDist);
+    sourceUv.x += eyeSign * (depth - uConvergence) * uDepthStrength * edgeTaper;
+    sourceUv.x = clamp(sourceUv.x, 0.0, 1.0);
     gl_FragColor = vec4(sampleSource(sourceUv), 1.0);
 }
