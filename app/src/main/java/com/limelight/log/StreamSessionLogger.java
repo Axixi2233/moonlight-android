@@ -88,6 +88,9 @@ public final class StreamSessionLogger {
                 config.width, config.height, config.fps, config.bitrate,
                 onOff(config.enableHdr), onOff(config.usbDriver),
                 onOff(config.enableAudioHaptics)));
+        writeRawDirect("帧速: 模式=" + framePacingLabel(config.framePacing)
+                + ", 解码帧队列=" + PreferenceConfiguration.normalizeDecodeFrameQueue(config.decodeFrameQueue)
+                + ", 强制显示模式=" + onOff(config.enforceDisplayMode));
         writeRawDirect("控制连接: 触控卡顿兼容=" + onOff(config.touchStutterCompatibility)
                 + ", 请求RTT容忍=" + (config.touchStutterCompatibility ? 10 : 0) + " ms");
         writeRawDirect("触觉: 音频输出=" + safe(config.audioHapticsOutputTarget)
@@ -302,6 +305,20 @@ public final class StreamSessionLogger {
 
     private static String safe(String value) {
         return value == null || value.trim().isEmpty() ? "--" : value.replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private static String framePacingLabel(int framePacing) {
+        switch (framePacing) {
+            case PreferenceConfiguration.FRAME_PACING_BALANCED:
+                return "平衡";
+            case PreferenceConfiguration.FRAME_PACING_CAP_FPS:
+                return "有FPS限制的平衡";
+            case PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS:
+                return "优先视频流畅度";
+            case PreferenceConfiguration.FRAME_PACING_MIN_LATENCY:
+            default:
+                return "优先最低延迟";
+        }
     }
 
     private static String onOff(boolean enabled) {

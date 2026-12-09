@@ -2047,17 +2047,28 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             LimeLog.info("Best display mode: "+bestMode.getPhysicalWidth()+"x"+
                     bestMode.getPhysicalHeight()+"x"+bestMode.getRefreshRate());
 
-            // Only apply new window layout parameters if we've actually changed the display mode
-            if (display.getMode().getModeId() != bestMode.getModeId()) {
+            // Only apply new window layout parameters if we've actually changed the display mode,
+            // or if the user explicitly enabled enforceDisplayMode (so dynamic refresh-rate
+            // controllers receive an explicit mode pin instead of preferredDisplayModeId=0).
+            if (prefConfig.enforceDisplayMode || display.getMode().getModeId() != bestMode.getModeId()) {
                 // If we only changed refresh rate and we're on an OS that supports Surface.setFrameRate()
                 // use that instead of using preferredDisplayModeId to avoid the possibility of triggering
                 // bugs that can cause the system to switch from 4K60 to 4K24 on Chromecast 4K.
-                if (prefConfig.enforceDisplayMode ||Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                if (prefConfig.enforceDisplayMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                         display.getMode().getPhysicalWidth() != bestMode.getPhysicalWidth() ||
                         display.getMode().getPhysicalHeight() != bestMode.getPhysicalHeight()) {
                     // Apply the display mode change
                     windowLayoutParams.preferredDisplayModeId = bestMode.getModeId();
+                    windowLayoutParams.preferredRefreshRate = bestMode.getRefreshRate();
                     getWindow().setAttributes(windowLayoutParams);
+                    LimeLog.info("Applied preferredDisplayModeId=" + bestMode.getModeId()
+                            + ", preferredRefreshRate=" + bestMode.getRefreshRate()
+                            + ", enforceDisplayMode=" + prefConfig.enforceDisplayMode);
+                    logSessionInfo("DISPLAY", String.format(Locale.US,
+                            "窗口已请求显示模式: modeId=%d (%dx%d@%.2fHz), enforce=%s",
+                            bestMode.getModeId(), bestMode.getPhysicalWidth(),
+                            bestMode.getPhysicalHeight(), bestMode.getRefreshRate(),
+                            prefConfig.enforceDisplayMode ? "开" : "关"));
                 }
                 else {
                     LimeLog.info("Using setFrameRate() instead of preferredDisplayModeId due to matching resolution");
