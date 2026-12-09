@@ -15,6 +15,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.limelight.R;
+import com.limelight.nvstream.http.HostPlatform;
 
 public final class StreamLoadingOverlayController {
     private static final long SUCCESS_HIDE_DELAY_MS = 180L;
@@ -88,6 +89,18 @@ public final class StreamLoadingOverlayController {
         overlay.setOnKeyListener((v, keyCode, event) -> false);
         content.post(this::updateContentWidth);
         showPhase(Phase.PREPARING, null);
+    }
+
+    public void setHostPlatform(HostPlatform platform) {
+        if (icon == null) {
+            return;
+        }
+        int iconRes = HostPlatformUi.getHostIconRes(platform);
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            icon.setImageResource(iconRes);
+        } else {
+            mainHandler.post(() -> icon.setImageResource(iconRes));
+        }
     }
 
     public void showPreparing(String customDetail) {

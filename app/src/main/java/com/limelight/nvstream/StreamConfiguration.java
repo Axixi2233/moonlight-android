@@ -1,5 +1,6 @@
 package com.limelight.nvstream;
 
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 
@@ -33,6 +34,7 @@ public class StreamConfiguration {
     private int ppi;
     //雷蛇虚拟显示器
     private int razerVD;
+    private HostPlatform hostPlatform = HostPlatform.UNKNOWN;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -156,6 +158,11 @@ public class StreamConfiguration {
             return this;
         }
 
+        public StreamConfiguration.Builder setHostPlatform(HostPlatform hostPlatform) {
+            config.hostPlatform = hostPlatform != null ? hostPlatform : HostPlatform.UNKNOWN;
+            return this;
+        }
+
         public StreamConfiguration build() {
             return config;
         }
@@ -262,6 +269,10 @@ public class StreamConfiguration {
 
     public int getControlStreamRttToleranceMs() {
         return controlStreamRttToleranceMs;
+    }
+
+    public HostPlatform getHostPlatform() {
+        return hostPlatform != null ? hostPlatform : HostPlatform.UNKNOWN;
     }
 
     public int getRrazerVD(){

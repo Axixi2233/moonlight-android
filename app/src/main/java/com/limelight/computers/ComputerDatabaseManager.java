@@ -13,6 +13,7 @@ import java.util.Locale;
 
 import com.limelight.LimeLog;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.nvstream.http.NvHTTP;
 
 import android.content.ContentValues;
@@ -21,9 +22,13 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.json.JSONArray;
 
 public class ComputerDatabaseManager {
     public static final String COMPUTER_DB_NAME = "computers4.db";
@@ -38,6 +43,8 @@ public class ComputerDatabaseManager {
         String IPv6 = "ipv6";
         String HISTORY = "manualHistory";
         String PREFERRED = "preferred";
+        String STARCORE_PLATFORM = "starCorePlatform";
+        String STARCORE_VERSION = "starCoreVersion";
 
         String ADDRESS = "address";
         String PORT = "port";
@@ -144,7 +151,7 @@ public class ComputerDatabaseManager {
     }
 
     public static ComputerDetails.AddressTuple tupleFromJson(JSONObject json, String name) throws JSONException {
-        if (!json.has(name)) {
+        if (!json.has(name) || json.isNull(name)) {
             return null;
         }
 
@@ -153,28 +160,109 @@ public class ComputerDatabaseManager {
                 address.getString(AddressFields.ADDRESS), address.getInt(AddressFields.PORT));
     }
 
+    private static JsonObject tupleToGson(ComputerDetails.AddressTuple tuple) {
+        if (tuple == null) {
+            return null;
+        }
+        JsonObject json = new JsonObject();
+        json.addProperty(AddressFields.ADDRESS, tuple.address);
+        json.addProperty(AddressFields.PORT, tuple.port);
+        return json;
+    }
+
+    private static ComputerDetails.AddressTuple tupleFromGson(JsonObject json, String name) {
+        JsonElement element = json.get(name);
+        if (element == null || !element.isJsonObject()) {
+            return null;
+        }
+        JsonObject address = element.getAsJsonObject();
+        return new ComputerDetails.AddressTuple(
+                address.get(AddressFields.ADDRESS).getAsString(),
+                address.get(AddressFields.PORT).getAsInt());
+    }
+
+    private static String optionalString(JsonObject json, String name) {
+        JsonElement element = json.get(name);
+        if (element == null || element.isJsonNull() || !element.isJsonPrimitive()) {
+            return null;
+        }
+        return element.getAsString();
+    }
+
+    static JsonObject serializeAddressesJson(ComputerDetails details) {
+        JsonObject addresses = new JsonObject();
+        if (details.localAddress != null) {
+            addresses.add(AddressFields.LOCAL, tupleToGson(details.localAddress));
+        }
+        if (details.remoteAddress != null) {
+            addresses.add(AddressFields.REMOTE, tupleToGson(details.remoteAddress));
+        }
+        if (details.manualAddress != null) {
+            addresses.add(AddressFields.MANUAL, tupleToGson(details.manualAddress));
+        }
+        if (details.ipv6Address != null) {
+            addresses.add(AddressFields.IPv6, tupleToGson(details.ipv6Address));
+        }
+        if (details.preferredAddress != null) {
+            addresses.add(AddressFields.PREFERRED, tupleToGson(details.preferredAddress));
+        }
+        details.rememberManualAddress(details.manualAddress);
+        JsonArray history = new JsonArray();
+        for (ComputerDetails.AddressTuple address : details.getManualAddressHistory()) {
+            history.add(tupleToGson(address));
+        }
+        addresses.add(AddressFields.HISTORY, history);
+        if (details.getHostPlatform() != HostPlatform.UNKNOWN) {
+            addresses.addProperty(AddressFields.STARCORE_PLATFORM, details.getHostPlatform().getWireValue());
+        }
+        if (details.isStarCoreHost()) {
+            addresses.addProperty(AddressFields.STARCORE_VERSION, details.starCoreVersion.trim());
+        }
+        return addresses;
+    }
+
+    static void deserializeAddressesJson(String jsonText, ComputerDetails details) {
+        JsonElement parsed = JsonParser.parseString(jsonText);
+        if (!parsed.isJsonObject()) {
+            throw new JsonParseException("Addresses column must be a JSON object");
+        }
+        JsonObject addresses = parsed.getAsJsonObject();
+        details.localAddress = tupleFromGson(addresses, AddressFields.LOCAL);
+        details.remoteAddress = tupleFromGson(addresses, AddressFields.REMOTE);
+        details.manualAddress = tupleFromGson(addresses, AddressFields.MANUAL);
+        details.ipv6Address = tupleFromGson(addresses, AddressFields.IPv6);
+        details.preferredAddress = tupleFromGson(addresses, AddressFields.PREFERRED);
+        JsonElement historyElement = addresses.get(AddressFields.HISTORY);
+        if (historyElement != null && historyElement.isJsonArray()) {
+            JsonArray history = historyElement.getAsJsonArray();
+            for (int i = 0; i < history.size(); i++) {
+                JsonElement item = history.get(i);
+                if (item != null && item.isJsonObject()) {
+                    JsonObject address = item.getAsJsonObject();
+                    details.rememberManualAddress(new ComputerDetails.AddressTuple(
+                            address.get(AddressFields.ADDRESS).getAsString(),
+                            address.get(AddressFields.PORT).getAsInt()));
+                }
+            }
+        }
+        // Seed older installations with the last manually added address.
+        details.rememberManualAddress(details.manualAddress);
+
+        details.hostPlatform = HostPlatform.fromWireValue(
+                optionalString(addresses, AddressFields.STARCORE_PLATFORM));
+        String version = optionalString(addresses, AddressFields.STARCORE_VERSION);
+        if (version != null) {
+            version = version.trim();
+        }
+        details.starCoreVersion = (version == null || version.isEmpty()) ? null : version;
+    }
+
     public boolean updateComputer(ComputerDetails details) {
         ContentValues values = new ContentValues();
         values.put(COMPUTER_UUID_COLUMN_NAME, details.uuid);
         values.put(COMPUTER_NAME_COLUMN_NAME, details.name);
 
-        try {
-            JSONObject addresses = new JSONObject();
-            addresses.put(AddressFields.LOCAL, tupleToJson(details.localAddress));
-            addresses.put(AddressFields.REMOTE, tupleToJson(details.remoteAddress));
-            addresses.put(AddressFields.MANUAL, tupleToJson(details.manualAddress));
-            addresses.put(AddressFields.IPv6, tupleToJson(details.ipv6Address));
-            addresses.put(AddressFields.PREFERRED, tupleToJson(details.preferredAddress));
-            details.rememberManualAddress(details.manualAddress);
-            JSONArray history = new JSONArray();
-            for (ComputerDetails.AddressTuple address : details.getManualAddressHistory()) {
-                history.put(tupleToJson(address));
-            }
-            addresses.put(AddressFields.HISTORY, history);
-            values.put(ADDRESSES_COLUMN_NAME, addresses.toString());
-        } catch (JSONException e) {
-            throw new RuntimeException(e);
-        }
+        values.put(ADDRESSES_COLUMN_NAME, serializeAddressesJson(details).toString());
 
         values.put(MAC_ADDRESS_COLUMN_NAME, details.macAddress);
         try {
@@ -197,25 +285,10 @@ public class ComputerDatabaseManager {
         details.uuid = c.getString(0);
         details.name = c.getString(1);
         try {
-            JSONObject addresses = new JSONObject(c.getString(2));
-            details.localAddress = tupleFromJson(addresses, AddressFields.LOCAL);
-            details.remoteAddress = tupleFromJson(addresses, AddressFields.REMOTE);
-            details.manualAddress = tupleFromJson(addresses, AddressFields.MANUAL);
-            details.ipv6Address = tupleFromJson(addresses, AddressFields.IPv6);
-            details.preferredAddress = tupleFromJson(addresses, AddressFields.PREFERRED);
-            JSONArray history = addresses.optJSONArray(AddressFields.HISTORY);
-            if (history != null) {
-                for (int i = 0; i < history.length(); i++) {
-                    JSONObject address = history.getJSONObject(i);
-                    details.rememberManualAddress(new ComputerDetails.AddressTuple(
-                            address.getString(AddressFields.ADDRESS), address.getInt(AddressFields.PORT)));
-                }
-            }
-            // Seed older installations with the last manually added address.
-            details.rememberManualAddress(details.manualAddress);
-        } catch (JSONException e) {
-            throw new RuntimeException(e);
-         }
+            deserializeAddressesJson(c.getString(2), details);
+        } catch (RuntimeException e) {
+            throw e;
+        }
 
         // External port is persisted in the remote address field
         if (details.remoteAddress != null) {

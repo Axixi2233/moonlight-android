@@ -5,6 +5,7 @@ import android.os.Build;
 import android.os.SystemClock;
 
 import com.limelight.BuildConfig;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.preferences.PreferenceConfiguration;
 
 import java.io.BufferedWriter;
@@ -50,11 +51,17 @@ public final class StreamSessionLogger {
 
     public static StreamSessionLogger create(Context context, PreferenceConfiguration config,
                                              String pcName, String appName) {
+        return create(context, config, pcName, appName, HostPlatform.UNKNOWN, null);
+    }
+
+    public static StreamSessionLogger create(Context context, PreferenceConfiguration config,
+                                             String pcName, String appName,
+                                             HostPlatform hostPlatform, String starCoreVersion) {
         if (config == null || !config.enableStreamSessionLogging) {
             return null;
         }
         try {
-            return new StreamSessionLogger(context, config, pcName, appName);
+            return new StreamSessionLogger(context, config, pcName, appName, hostPlatform, starCoreVersion);
         }
         catch (IOException ignored) {
             return null;
@@ -62,7 +69,8 @@ public final class StreamSessionLogger {
     }
 
     private StreamSessionLogger(Context context, PreferenceConfiguration config,
-                                String pcName, String appName) throws IOException {
+                                String pcName, String appName,
+                                HostPlatform hostPlatform, String starCoreVersion) throws IOException {
         appContext = context.getApplicationContext();
         file = StreamLogStore.createSessionFile(appContext, pcName, appName);
         writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file, true), StandardCharsets.UTF_8));
@@ -83,6 +91,10 @@ public final class StreamSessionLogger {
         writeRawDirect("设备: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
                 + " (API " + Build.VERSION.SDK_INT + "), ABI " + firstAbi());
         writeRawDirect("目标: " + safe(pcName) + " / " + safe(appName));
+        HostPlatform resolvedPlatform = hostPlatform != null ? hostPlatform : HostPlatform.UNKNOWN;
+        writeRawDirect("宿主: 平台=" + resolvedPlatform.getWireValue()
+                + (starCoreVersion != null && !starCoreVersion.trim().isEmpty()
+                        ? ", StarCore=" + starCoreVersion.trim() : ""));
         writeRawDirect(String.format(Locale.US,
                 "配置: %dx%d@%d, 码率=%d Kbps, HDR=%s, USB驱动=%s, 音频震动=%s",
                 config.width, config.height, config.fps, config.bitrate,

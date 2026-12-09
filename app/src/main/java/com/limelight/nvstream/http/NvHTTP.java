@@ -420,10 +420,38 @@ public class NvHTTP {
         // The MJOLNIR codename was used by GFE but never by any third-party server
         details.nvidiaServer = getXmlString(serverInfo, "state", true).contains("MJOLNIR");
 
+        parseStarCoreIdentity(serverInfo, details);
+
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;
 
         return details;
+    }
+
+    static void parseStarCoreIdentity(String serverInfo, ComputerDetails details)
+            throws IOException, XmlPullParserException {
+        details.hostPlatform = HostPlatform.fromWireValue(
+                getXmlString(serverInfo, "StarCorePlatform", false));
+        String version = getXmlString(serverInfo, "StarCoreVersion", false);
+        if (version != null) {
+            version = version.trim();
+        }
+        details.starCoreVersion = (version == null || version.isEmpty()) ? null : version;
+        details.starCoreTouchFeedbackVersion = parseTouchFeedbackVersion(
+                getXmlString(serverInfo, "StarCoreTouchFeedbackVersion", false));
+        details.hasServerInfoIdentity = true;
+    }
+
+    static int parseTouchFeedbackVersion(String raw) {
+        if (raw == null) {
+            return 0;
+        }
+        try {
+            int version = Integer.parseInt(raw.trim());
+            return Math.max(0, version);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
     
     /** Confirm QR enrollment using the pinned GameStream certificate and the client's TLS key. */

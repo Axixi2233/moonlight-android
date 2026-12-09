@@ -740,7 +740,8 @@ public class PcView extends Activity {
 
                         PairingManager pm = httpConn.getPairingManager();
 
-                        PairState pairState = pm.pair(httpConn.getServerInfo(true), pinStr);
+                        String serverInfo = httpConn.getServerInfo(true);
+                        PairState pairState = pm.pair(serverInfo, pinStr);
                         if (pairState == PairState.PIN_WRONG) {
                             message = getResources().getString(R.string.pair_incorrect_pin);
                         }
@@ -761,7 +762,12 @@ public class PcView extends Activity {
                             success = true;
 
                             // Pin this certificate for later HTTPS use
-                            managerBinder.getComputer(computer.uuid).serverCert = pm.getPairedCert();
+                            ComputerDetails storedComputer = managerBinder.getComputer(computer.uuid);
+                            if (storedComputer != null) {
+                                storedComputer.serverCert = pm.getPairedCert();
+                                ComputerDetails pairedDetails = httpConn.getComputerDetails(serverInfo);
+                                storedComputer.update(pairedDetails);
+                            }
 
                             // Invalidate reachability information after pairing to force
                             // a refresh before reading pair state again

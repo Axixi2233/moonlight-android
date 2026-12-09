@@ -66,6 +66,10 @@ public class ServerHelper {
         intent.putExtra(Game.EXTRA_UNIQUEID, managerBinder.getUniqueId());
         intent.putExtra(Game.EXTRA_PC_UUID, computer.uuid);
         intent.putExtra(Game.EXTRA_PC_NAME, computer.name);
+        intent.putExtra(Game.EXTRA_HOST_PLATFORM, computer.getHostPlatform().getWireValue());
+        if (computer.isStarCoreHost()) {
+            intent.putExtra(Game.EXTRA_STARCORE_VERSION, computer.starCoreVersion);
+        }
         try {
             if (computer.serverCert != null) {
                 intent.putExtra(Game.EXTRA_SERVER_CERT, computer.serverCert.getEncoded());

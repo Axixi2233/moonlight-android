@@ -33,6 +33,7 @@ import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.HostHttpResponseException;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.nvstream.http.HostMicUplinkUnavailableException;
 import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
@@ -63,6 +64,7 @@ public class NvConnection {
         this.context.serverAddress = host;
         this.context.httpsPort = httpsPort;
         this.context.streamConfig = config;
+        this.context.hostPlatform = config.getHostPlatform();
         this.context.serverCert = serverCert;
 
         // This is unique per connection
@@ -115,6 +117,18 @@ public class NvConnection {
     /** Return the paired launch response's USB/IP source; absent on older hosts and IPv4 sessions. */
     public String getUsbIpImportHost() {
         return context.usbIpImportHost;
+    }
+
+    public HostPlatform getHostPlatform() {
+        return context.hostPlatform != null ? context.hostPlatform : HostPlatform.UNKNOWN;
+    }
+
+    public String getStarCoreVersion() {
+        return context.starCoreVersion;
+    }
+
+    public int getStarCoreTouchFeedbackVersion() {
+        return context.starCoreTouchFeedbackVersion;
     }
 
     /** Return the short-lived credential delivered only by a successful paired launch/resume response. */
@@ -370,6 +384,9 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
+        context.hostPlatform = details.getHostPlatform();
+        context.starCoreVersion = details.starCoreVersion;
+        context.starCoreTouchFeedbackVersion = details.starCoreTouchFeedbackVersion;
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);

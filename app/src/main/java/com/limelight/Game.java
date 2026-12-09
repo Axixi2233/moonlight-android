@@ -64,6 +64,7 @@ import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.gamemenu.GameFileTransferFragment;
 import com.limelight.ui.gamemenu.GameMenuFragment;
 import com.limelight.ui.AppDialog;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.ui.StarCoreFeatureGuide;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuFragmentDialog;
@@ -388,6 +389,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public static final String EXTRA_APP_HDR = "HDR";
     public static final String EXTRA_SERVER_CERT = "ServerCert";
     public static final String EXTRA_REMOTE_PLAY = "RemotePlayRequest";
+    public static final String EXTRA_HOST_PLATFORM = "HostPlatform";
+    public static final String EXTRA_STARCORE_VERSION = "StarCoreVersion";
+    private volatile HostPlatform hostPlatform = HostPlatform.UNKNOWN;
+    private volatile String starCoreVersion;
+
+    public HostPlatform getHostPlatform() {
+        return hostPlatform != null ? hostPlatform : HostPlatform.UNKNOWN;
+    }
+
+    public String getStarCoreVersion() {
+        return starCoreVersion;
+    }
     private RemotePlayBridge remotePlayBridge;
     private boolean remoteNativeStopPending;
     private boolean remoteTeardownRequested;
@@ -556,8 +569,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         prefConfig = PreferenceConfiguration.readPreferences(this);
         appName = getIntent().getStringExtra(EXTRA_APP_NAME);
         pcName = getIntent().getStringExtra(EXTRA_PC_NAME);
+        hostPlatform = HostPlatform.fromWireValue(getIntent().getStringExtra(EXTRA_HOST_PLATFORM));
+        starCoreVersion = getIntent().getStringExtra(EXTRA_STARCORE_VERSION);
+        if (streamLoadingController != null) {
+            streamLoadingController.setHostPlatform(hostPlatform);
+        }
         backgroundReconnectAttempt = getIntent().getIntExtra(EXTRA_BACKGROUND_RECONNECT_ATTEMPT, 0);
-        streamSessionLogger = StreamSessionLogger.create(this, prefConfig, pcName, appName);
+        streamSessionLogger = StreamSessionLogger.create(
+                this, prefConfig, pcName, appName, hostPlatform, starCoreVersion);
         if (streamSessionLogger != null) {
             hapticsTelemetry = new HapticsTelemetry(streamSessionLogger);
             streamTelemetryReporter = new StreamTelemetryReporter(
@@ -1036,6 +1055,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setControlStreamRttToleranceMs(prefConfig.touchStutterCompatibility ? 10 : 0)
                 .setUsbIpMode(!remotePlay && prefConfig.usbIpMode)
                 .setPersistGamepadsAfterDisconnect(!prefConfig.multiController)
+                .setHostPlatform(hostPlatform)
                 .build();
 
         streamReqBean=new StreamReqBean();
@@ -4472,6 +4492,23 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             ordinaryNetworkPath = StreamNetworkPath.forEndpoint(this, peer);
         }
         logSessionInfo("CONNECT", "串流连接已建立");
+        if (conn != null) {
+            hostPlatform = conn.getHostPlatform();
+            starCoreVersion = conn.getStarCoreVersion();
+            getIntent().putExtra(EXTRA_HOST_PLATFORM, hostPlatform.getWireValue());
+            if (starCoreVersion != null && !starCoreVersion.trim().isEmpty()) {
+                getIntent().putExtra(EXTRA_STARCORE_VERSION, starCoreVersion.trim());
+            } else {
+                getIntent().removeExtra(EXTRA_STARCORE_VERSION);
+            }
+            if (streamLoadingController != null) {
+                streamLoadingController.setHostPlatform(hostPlatform);
+            }
+            logSessionInfo("HOST", "平台=" + hostPlatform.getWireValue()
+                    + (starCoreVersion != null && !starCoreVersion.trim().isEmpty()
+                            ? ", StarCore=" + starCoreVersion.trim() : "")
+                    + ", touchFeedback=" + conn.getStarCoreTouchFeedbackVersion());
+        }
         if (streamSessionLogger != null) {
             int appliedToleranceMs = MoonBridge.getControlStreamRttToleranceMs();
             logSessionInfo("CONTROL", appliedToleranceMs >= 0

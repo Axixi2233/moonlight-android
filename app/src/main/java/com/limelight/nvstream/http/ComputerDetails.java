@@ -71,6 +71,8 @@ public class ComputerDetails {
     private final List<AddressTuple> manualAddressHistory = new ArrayList<>();
     public String macAddress;
     public X509Certificate serverCert;
+    public HostPlatform hostPlatform = HostPlatform.UNKNOWN;
+    public String starCoreVersion;
 
     // Transient attributes
     public State state;
@@ -81,6 +83,8 @@ public class ComputerDetails {
     public int runningGameId;
     public String rawAppList;
     public boolean nvidiaServer;
+    public int starCoreTouchFeedbackVersion;
+    boolean hasServerInfoIdentity;
 
     public ComputerDetails() {
         // Use defaults
@@ -96,6 +100,18 @@ public class ComputerDetails {
         ipv6Address = copyAddress(details.ipv6Address);
         activeAddress = copyAddress(details.activeAddress);
         preferredAddress = copyAddress(details.preferredAddress);
+        hostPlatform = details.getHostPlatform();
+        starCoreVersion = details.starCoreVersion;
+        starCoreTouchFeedbackVersion = details.starCoreTouchFeedbackVersion;
+        hasServerInfoIdentity = details.hasServerInfoIdentity;
+    }
+
+    public HostPlatform getHostPlatform() {
+        return hostPlatform != null ? hostPlatform : HostPlatform.UNKNOWN;
+    }
+
+    public boolean isStarCoreHost() {
+        return starCoreVersion != null && !starCoreVersion.trim().isEmpty();
     }
 
     public static AddressTuple copyAddress(AddressTuple address) {
@@ -210,6 +226,20 @@ public class ComputerDetails {
         this.runningGameId = details.runningGameId;
         this.nvidiaServer = details.nvidiaServer;
         this.rawAppList = details.rawAppList;
+        if (details.hasServerInfoIdentity) {
+            this.hostPlatform = details.getHostPlatform();
+            this.starCoreVersion = details.starCoreVersion;
+            this.starCoreTouchFeedbackVersion = details.starCoreTouchFeedbackVersion;
+            this.hasServerInfoIdentity = true;
+        } else {
+            if (this.getHostPlatform() == HostPlatform.UNKNOWN
+                    && details.getHostPlatform() != HostPlatform.UNKNOWN) {
+                this.hostPlatform = details.getHostPlatform();
+            }
+            if (!this.isStarCoreHost() && details.isStarCoreHost()) {
+                this.starCoreVersion = details.starCoreVersion;
+            }
+        }
     }
 
     @Override
@@ -227,6 +257,10 @@ public class ComputerDetails {
         str.append("Pair State: ").append(pairState).append("\n");
         str.append("Running Game ID: ").append(runningGameId).append("\n");
         str.append("HTTPS Port: ").append(httpsPort).append("\n");
+        str.append("Host Platform: ").append(getHostPlatform().getWireValue()).append("\n");
+        if (starCoreVersion != null) {
+            str.append("StarCore Version: ").append(starCoreVersion).append("\n");
+        }
         return str.toString();
     }
 }

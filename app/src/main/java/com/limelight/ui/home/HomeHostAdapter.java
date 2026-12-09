@@ -18,6 +18,7 @@ import com.limelight.PcView;
 import com.limelight.R;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.PairingManager;
+import com.limelight.ui.HostPlatformUi;
 import com.limelight.utils.RemotePlaySetup;
 
 import java.util.ArrayList;
@@ -303,9 +304,7 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
         boolean unpaired = details.pairState == PairingManager.PairState.NOT_PAIRED;
 
         holder.badge.setVisibility(listMode ? View.GONE : View.VISIBLE);
-        holder.badge.setText(details.nvidiaServer
-                ? R.string.home_host_source_gamestream
-                : R.string.home_host_source_sunshine);
+        holder.badge.setText(HostPlatformUi.getHostSourceLabelRes(details));
         boolean bound = RemotePlaySetup.hasBinding(holder.itemView.getContext(), details);
         holder.remotePlay.setVisibility(bound ? View.VISIBLE : View.GONE);
         holder.remotePlay.setContentDescription(holder.itemView.getContext().getString(
@@ -316,7 +315,7 @@ final class HomeHostAdapter extends RecyclerView.Adapter<HomeHostAdapter.HostVie
         holder.meta.setVisibility(listMode ? View.GONE : View.VISIBLE);
         holder.statusDot.setVisibility(listMode ? View.GONE : View.VISIBLE);
         holder.primaryAction.setVisibility(listMode ? View.GONE : View.VISIBLE);
-        holder.icon.setImageResource(R.drawable.ic_computer);
+        holder.icon.setImageResource(HostPlatformUi.getHostIconRes(details));
         holder.title.setText(details.name);
 
         AddressDisplay addressDisplay = getAddressDisplay(details, holder.itemView.getContext());
