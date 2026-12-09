@@ -98,6 +98,7 @@ public class GameListQuickFragment extends BaseGameMenuDialog {
                 fragment.setDimAmount(0.8f);
                 fragment.setTitle("设置快捷键");
                 fragment.setKeyFrom(1);
+                fragment.setHostPlatform(hostPlatform);
                 fragment.setOnClick(new GameKeyboardUpdateFragment.onClick() {
                     @Override
                     public void click(GameMenuQuickBean bean) {
@@ -247,7 +248,7 @@ public class GameListQuickFragment extends BaseGameMenuDialog {
     }
 
     public List<GameMenuQuickBean> getKeyBoardList(Context context){
-        SharedPreferences pref = context.getSharedPreferences(PREF_QUICK_LIST_NAME, Activity.MODE_PRIVATE);
+        SharedPreferences pref = context.getSharedPreferences(getQuickListPrefName(hostPlatform), Activity.MODE_PRIVATE);
         Map<String,String> map= (Map<String, String>) pref.getAll();
         List<GameMenuQuickBean> quickBeans=new ArrayList<>();
         for (Map.Entry<String, String> entry : map.entrySet()) {
@@ -263,15 +264,23 @@ public class GameListQuickFragment extends BaseGameMenuDialog {
     }
 
     public void removeKeyBoardListData(Context context,GameMenuQuickBean bean){
-        SharedPreferences pref = context.getSharedPreferences(PREF_QUICK_LIST_NAME, Activity.MODE_PRIVATE);
+        SharedPreferences pref = context.getSharedPreferences(getQuickListPrefName(hostPlatform), Activity.MODE_PRIVATE);
         pref.edit().remove(bean.getId()).apply();
     }
 
     public static final String PREF_QUICK_LIST_NAME="quick_axi_keyAssemble";
+    public static final String PREF_QUICK_LIST_NAME_MACOS="quick_axi_keyAssemble_macos";
     public static final String PREF_QUICK_LIST_KEY="quick_assemble_key_";
 
+    public static String getQuickListPrefName(HostPlatform platform) {
+        if (platform != null && platform.isMacOs()) {
+            return PREF_QUICK_LIST_NAME_MACOS;
+        }
+        return PREF_QUICK_LIST_NAME;
+    }
+
     public void saveKeyBoardListData(Context context,GameMenuQuickBean bean){
-        SharedPreferences pref = context.getSharedPreferences(PREF_QUICK_LIST_NAME, Activity.MODE_PRIVATE);
+        SharedPreferences pref = context.getSharedPreferences(getQuickListPrefName(hostPlatform), Activity.MODE_PRIVATE);
         pref.edit().putString(bean.getId(),new Gson().toJson(bean)).apply();
     }
 }

@@ -17,8 +17,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.gson.Gson;
+import com.limelight.Game;
 import com.limelight.LimeLog;
 import com.limelight.R;
+import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardLayoutController;
+import com.limelight.nvstream.http.HostPlatform;
 import com.limelight.nvstream.input.ControllerPacket;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuDialog;
 import com.limelight.ui.gamemenu.bean.GameMenuQuickBean;
@@ -61,6 +64,7 @@ public class GameKeyboardUpdateFragment extends BaseGameMenuDialog implements Vi
     private GridView rv_keyboard_mouse;
     //按键类型0-组合键列表 1-快捷键列表
     private int keyFrom;
+    private HostPlatform hostPlatform;
     private RadioGroup rg_keyboard;
 
     private GridView rv_keyboard_function;
@@ -74,6 +78,7 @@ public class GameKeyboardUpdateFragment extends BaseGameMenuDialog implements Vi
         tx_title=v.findViewById(R.id.tx_title);
 
         keyboardView=v.findViewById(R.id.lv_keyboard);
+        KeyBoardLayoutController.applyFullKeyboardModifierLayout(keyboardView, resolveHostPlatform());
         lv_digitpad=v.findViewById(R.id.lv_digitpad);
         lv_digitpad_1=v.findViewById(R.id.lv_digitpad_1);
         lv_digitpad_2=v.findViewById(R.id.lv_digitpad_2);
@@ -264,6 +269,20 @@ public class GameKeyboardUpdateFragment extends BaseGameMenuDialog implements Vi
 
     public void setKeyFrom(int keyFrom) {
         this.keyFrom = keyFrom;
+    }
+
+    public void setHostPlatform(HostPlatform hostPlatform) {
+        this.hostPlatform = hostPlatform;
+    }
+
+    private HostPlatform resolveHostPlatform() {
+        if (hostPlatform != null) {
+            return hostPlatform;
+        }
+        if (getActivity() instanceof Game) {
+            return ((Game) getActivity()).getHostPlatform();
+        }
+        return HostPlatform.UNKNOWN;
     }
 
     @Override

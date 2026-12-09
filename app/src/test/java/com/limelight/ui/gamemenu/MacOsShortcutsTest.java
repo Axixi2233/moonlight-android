@@ -82,4 +82,23 @@ public class MacOsShortcutsTest {
         assertEquals("ESC (退出/菜单)", winShortcuts.get(0).getName());
         assertEquals("Win + D (返回桌面)", winShortcuts.get(6).getName());
     }
+
+    @Test
+    public void customQuickShortcutStorageIsolatesMacOs() {
+        assertEquals(
+                GameListQuickFragment.PREF_QUICK_LIST_NAME_MACOS,
+                GameListQuickFragment.getQuickListPrefName(HostPlatform.MACOS));
+        assertEquals(
+                GameListQuickFragment.PREF_QUICK_LIST_NAME,
+                GameListQuickFragment.getQuickListPrefName(HostPlatform.WINDOWS));
+        assertEquals(
+                GameListQuickFragment.PREF_QUICK_LIST_NAME,
+                GameListQuickFragment.getQuickListPrefName(HostPlatform.LINUX));
+        assertEquals(
+                GameListQuickFragment.PREF_QUICK_LIST_NAME,
+                GameListQuickFragment.getQuickListPrefName(HostPlatform.UNKNOWN));
+        assertEquals(
+                GameListQuickFragment.PREF_QUICK_LIST_NAME,
+                GameListQuickFragment.getQuickListPrefName(null));
+    }
 }

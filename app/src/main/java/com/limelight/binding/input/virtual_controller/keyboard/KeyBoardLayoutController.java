@@ -415,6 +415,23 @@ public class KeyBoardLayoutController {
         }
     }
 
+    /** Applies platform-appropriate bottom-row modifier labels/tags to a freshly inflated full keyboard view. */
+    public static void applyFullKeyboardModifierLayout(View fullKeyboardRoot, HostPlatform platform) {
+        if (fullKeyboardRoot == null || platform == null || !platform.isMacOs()) {
+            return;
+        }
+        TextView leftCtrl = fullKeyboardRoot.findViewWithTag("113");
+        TextView leftWin = fullKeyboardRoot.findViewWithTag("117");
+        TextView leftAlt = fullKeyboardRoot.findViewWithTag("57");
+        TextView rightAlt = fullKeyboardRoot.findViewWithTag("58");
+        TextView rightCtrl = fullKeyboardRoot.findViewWithTag("114");
+        setModifierKey(leftCtrl, "113", "⌃Ctrl");
+        setModifierKey(leftWin, "57", "⌥Opt");
+        setModifierKey(leftAlt, "117", "⌘Cmd");
+        setModifierKey(rightAlt, "118", "⌘Cmd");
+        setModifierKey(rightCtrl, "58", "⌥Opt");
+    }
+
     public void hide() {
         keyboardView.setVisibility(View.GONE);
     }
