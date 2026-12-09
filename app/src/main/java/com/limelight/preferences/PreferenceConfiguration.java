@@ -8,6 +8,7 @@ import android.preference.PreferenceManager;
 import android.view.Display;
 
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.utils.UiHelper;
 
 public class PreferenceConfiguration {
     public static final String TOUCHPAD_ROTATION_PREF = "external_touchpad_rotation";
@@ -129,6 +130,7 @@ public class PreferenceConfiguration {
     private static final String LATENCY_TOAST_PREF_STRING = "checkbox_enable_post_stream_toast";
     public static final String FRAME_PACING_PREF_STRING = "frame_pacing";
     public static final String DECODE_FRAME_QUEUE_PREF_STRING = "seekbar_decode_frame_queue";
+    public static final String ENFORCE_DISPLAY_MODE_PREF_STRING = "checkbox_enforce_display_mode";
     public static final String ENABLE_XIAOMI_XRING_O1_OPTIMIZATION_PREF_STRING = "checkbox_enable_xiaomi_xring_o1_optimization";
     private static final String ABSOLUTE_MOUSE_MODE_PREF_STRING = "checkbox_absolute_mouse_mode";
     private static final String ENABLE_AUDIO_FX_PREF_STRING = "checkbox_enable_audiofx";
@@ -719,6 +721,22 @@ public class PreferenceConfiguration {
         }
     }
 
+    public static boolean isDefaultEnforceDisplayMode(boolean isColorOs, boolean isTelevision) {
+        return isColorOs && !isTelevision;
+    }
+
+    public static boolean getDefaultEnforceDisplayMode(Context context) {
+        boolean isTelevision = false;
+        if (context != null) {
+            PackageManager pm = context.getPackageManager();
+            if (pm != null) {
+                isTelevision = pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+                        || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+            }
+        }
+        return isDefaultEnforceDisplayMode(UiHelper.isColorOS(), isTelevision);
+    }
+
     public static boolean isBalancedFramePacingValue(String value) {
         return "balanced".equals(value);
     }
@@ -1129,7 +1147,9 @@ public class PreferenceConfiguration {
 
         config.disableRockerClickL3R3=prefs.getBoolean("checkbox_rocker_click_L3R3",false);
 
-        config.enforceDisplayMode=prefs.getBoolean("checkbox_enforce_display_mode",false);
+        config.enforceDisplayMode = prefs.getBoolean(
+                ENFORCE_DISPLAY_MODE_PREF_STRING,
+                getDefaultEnforceDisplayMode(context));
         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
         config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);
         config.enableAudioHaptics = prefs.getBoolean(ENABLE_AUDIO_HAPTICS_PREF_STRING, DEFAULT_ENABLE_AUDIO_HAPTICS);

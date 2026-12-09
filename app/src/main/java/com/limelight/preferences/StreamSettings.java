@@ -589,6 +589,20 @@ public class StreamSettings extends Activity {
                 });
             }
 
+            CheckBoxPreference enforceDisplayModePref = (CheckBoxPreference) findPreference(
+                    PreferenceConfiguration.ENFORCE_DISPLAY_MODE_PREF_STRING);
+            if (enforceDisplayModePref != null) {
+                SharedPreferences defaultPrefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
+                if (!defaultPrefs.contains(PreferenceConfiguration.ENFORCE_DISPLAY_MODE_PREF_STRING)) {
+                    boolean defaultEnforce = PreferenceConfiguration.getDefaultEnforceDisplayMode(getActivity());
+                    boolean wasPersistent = enforceDisplayModePref.isPersistent();
+                    enforceDisplayModePref.setPersistent(false);
+                    enforceDisplayModePref.setDefaultValue(defaultEnforce);
+                    enforceDisplayModePref.setChecked(defaultEnforce);
+                    enforceDisplayModePref.setPersistent(wasPersistent);
+                }
+            }
+
             Preference streamLogs = findPreference("manage_stream_session_logs");
             if (streamLogs != null) {
                 streamLogs.setOnPreferenceClickListener(preference -> {

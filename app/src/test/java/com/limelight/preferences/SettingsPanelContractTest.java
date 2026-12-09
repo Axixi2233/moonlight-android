@@ -77,4 +77,11 @@ public class SettingsPanelContractTest {
             assertThrows(input, IllegalArgumentException.class, () -> SettingsValueParser.parseResolution(input));
         }
     }
+
+    @Test public void enforceDisplayModeDefaultsOnForColorOsNonTvOnly() {
+        assertTrue(PreferenceConfiguration.isDefaultEnforceDisplayMode(true, false));
+        assertFalse(PreferenceConfiguration.isDefaultEnforceDisplayMode(true, true));
+        assertFalse(PreferenceConfiguration.isDefaultEnforceDisplayMode(false, false));
+        assertFalse(PreferenceConfiguration.isDefaultEnforceDisplayMode(false, true));
+    }
 }
