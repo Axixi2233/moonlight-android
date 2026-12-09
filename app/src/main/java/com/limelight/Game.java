@@ -4611,7 +4611,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (fsrVideoProcessor != null) {
             fsrVideoProcessor.setHdrToneMappingEnabled(enabled);
         }
-        UiHelper.notifyHdrWindowStatus(this, enabled);
+        boolean windowHdrActive = enabled && (!glesRenderingEnabled || isGlesNativeHdrOutputEnabled());
+        if (fsrView != null) {
+            fsrView.setHdrMetadata(windowHdrActive, windowHdrActive ? hdrMetadata : null);
+        }
+        UiHelper.notifyHdrWindowStatus(this, windowHdrActive);
     }
 
     @Override

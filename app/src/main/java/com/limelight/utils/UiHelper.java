@@ -15,6 +15,7 @@ import android.os.LocaleList;
 import android.preference.PreferenceManager;
 import android.support.annotation.NonNull;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -26,6 +27,7 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.AppDialog;
 
+import java.lang.reflect.Method;
 import java.util.Locale;
 
 public class UiHelper {
@@ -86,6 +88,63 @@ public class UiHelper {
                 manufacturer.contains("realme") || brand.contains("realme") || model.contains("realme");
     }
 
+    private static final int API_LEVEL_VANILLA_ICE_CREAM = 35;
+    private static final float MIN_DESIRED_HDR_HEADROOM = 5.0f;
+    private static final float DEFAULT_DESIRED_HDR_HEADROOM = 8.0f;
+    private static final float MAX_DESIRED_HDR_HEADROOM = 10.0f;
+    private static final float REFERENCE_INDOOR_SDR_NITS = 150.0f;
+    private static volatile Method setDesiredHdrHeadroomMethod;
+    private static volatile boolean setDesiredHdrHeadroomResolved;
+
+    public static float computeDesiredHdrHeadroom(float displayMaxLuminanceNits) {
+        if (Float.isNaN(displayMaxLuminanceNits) || Float.isInfinite(displayMaxLuminanceNits)
+                || displayMaxLuminanceNits <= 0.0f) {
+            return DEFAULT_DESIRED_HDR_HEADROOM;
+        }
+        float ratio = displayMaxLuminanceNits / REFERENCE_INDOOR_SDR_NITS;
+        return Math.max(MIN_DESIRED_HDR_HEADROOM, Math.min(MAX_DESIRED_HDR_HEADROOM, ratio));
+    }
+
+    private static float resolveDisplayMaxLuminanceNits(Activity activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || activity == null) {
+            return -1.0f;
+        }
+        try {
+            Display display = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ? activity.getDisplay()
+                    : activity.getWindowManager().getDefaultDisplay();
+            if (display == null) {
+                return -1.0f;
+            }
+            Display.HdrCapabilities caps = display.getHdrCapabilities();
+            return caps != null ? caps.getDesiredMaxLuminance() : -1.0f;
+        } catch (Throwable t) {
+            return -1.0f;
+        }
+    }
+
+    private static boolean applyDesiredHdrHeadroom(WindowManager.LayoutParams params, float headroom) {
+        if (Build.VERSION.SDK_INT < API_LEVEL_VANILLA_ICE_CREAM || params == null) {
+            return false;
+        }
+        try {
+            if (!setDesiredHdrHeadroomResolved) {
+                setDesiredHdrHeadroomMethod = WindowManager.LayoutParams.class.getMethod(
+                        "setDesiredHdrHeadroom", float.class);
+                setDesiredHdrHeadroomResolved = true;
+            }
+            if (setDesiredHdrHeadroomMethod != null) {
+                setDesiredHdrHeadroomMethod.invoke(params, headroom);
+                return true;
+            }
+        } catch (Throwable t) {
+            setDesiredHdrHeadroomResolved = true;
+            setDesiredHdrHeadroomMethod = null;
+            LimeLog.warning("setDesiredHdrHeadroom unavailable: " + t.getMessage());
+        }
+        return false;
+    }
+
     public static void notifyHdrWindowStatus(final Activity activity, final boolean hdrEnabled) {
         if (activity == null) {
             return;
@@ -98,7 +157,8 @@ public class UiHelper {
                     boolean colorOs = isColorOS();
                     boolean enableHdrHighBrightness = PreferenceConfiguration.readPreferences(activity).enableHdrHighBrightness;
 
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && colorOs) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                            && (colorOs || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)) {
                         activity.getWindow().setColorMode(hdrEnabled
                                 ? ActivityInfo.COLOR_MODE_HDR
                                 : ActivityInfo.COLOR_MODE_DEFAULT);
@@ -108,11 +168,16 @@ public class UiHelper {
                     params.screenBrightness = hdrEnabled && enableHdrHighBrightness
                             ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
                             : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                    float desiredHeadroom = hdrEnabled
+                            ? computeDesiredHdrHeadroom(resolveDisplayMaxLuminanceNits(activity))
+                            : 0.0f;
+                    boolean headroomApplied = applyDesiredHdrHeadroom(params, desiredHeadroom);
                     activity.getWindow().setAttributes(params);
 
                     LimeLog.info("HDR window status updated: enabled=" + hdrEnabled
                             + ", highBrightness=" + enableHdrHighBrightness
-                            + ", colorOs=" + colorOs);
+                            + ", colorOs=" + colorOs
+                            + ", desiredHdrHeadroom=" + (headroomApplied ? desiredHeadroom : -1.0f));
                 } catch (Throwable t) {
                     LimeLog.warning("Failed to update HDR window status: " + t.getMessage());
                 }

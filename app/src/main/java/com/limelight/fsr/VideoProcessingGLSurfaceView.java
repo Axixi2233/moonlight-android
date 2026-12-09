@@ -11,6 +11,9 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.SurfaceHolder;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,6 +32,20 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
     private static final int EGL_EXTENSIONS = 0x3055;
     private static final int EGL_GL_COLORSPACE_KHR = 0x309D;
     private static final int EGL_GL_COLORSPACE_BT2020_PQ_EXT = 0x3340;
+    private static final int EGL_SMPTE2086_DISPLAY_PRIMARY_RX_EXT = 0x3341;
+    private static final int EGL_SMPTE2086_DISPLAY_PRIMARY_RY_EXT = 0x3342;
+    private static final int EGL_SMPTE2086_DISPLAY_PRIMARY_GX_EXT = 0x3343;
+    private static final int EGL_SMPTE2086_DISPLAY_PRIMARY_GY_EXT = 0x3344;
+    private static final int EGL_SMPTE2086_DISPLAY_PRIMARY_BX_EXT = 0x3345;
+    private static final int EGL_SMPTE2086_DISPLAY_PRIMARY_BY_EXT = 0x3346;
+    private static final int EGL_SMPTE2086_WHITE_POINT_X_EXT = 0x3347;
+    private static final int EGL_SMPTE2086_WHITE_POINT_Y_EXT = 0x3348;
+    private static final int EGL_SMPTE2086_MAX_LUMINANCE_EXT = 0x3349;
+    private static final int EGL_SMPTE2086_MIN_LUMINANCE_EXT = 0x334A;
+    private static final int EGL_CTA861_3_MAX_CONTENT_LIGHT_LEVEL_EXT = 0x3360;
+    private static final int EGL_CTA861_3_MAX_FRAME_AVERAGE_LEVEL_EXT = 0x3361;
+    static final int EGL_METADATA_SCALING_EXT = 50000;
+    private static final int HDR_METADATA_BYTES = 24;
 
     private final VideoProcessor videoProcessor;
     private final SurfaceListener surfaceListener;
@@ -67,9 +84,10 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
     private void init(boolean requireSecureContext) {
         setEGLContextClientVersion(2);
         setPreserveEGLContextOnPause(true);
-        setEGLConfigChooser(8, 8, 8, 8, 0, 0);
+        HdrEglConfigChooser configChooser = new HdrEglConfigChooser(hdrOutputEnabled);
+        setEGLConfigChooser(configChooser);
         setEGLContextFactory(new ContextFactory(requireSecureContext));
-        setEGLWindowSurfaceFactory(new WindowSurfaceFactory(requireSecureContext, hdrOutputEnabled));
+        setEGLWindowSurfaceFactory(new WindowSurfaceFactory(requireSecureContext, hdrOutputEnabled, configChooser));
         setRenderer(renderer);
         setRenderMode(RENDERMODE_WHEN_DIRTY);
     }
@@ -109,6 +127,19 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
 
     public void setMaxRenderFps(int fps) {
         maxRenderFps = Math.max(0, fps);
+    }
+
+    public void setHdrMetadata(boolean enabled, byte[] hdrMetadata) {
+        byte[] copy = enabled && hdrMetadata != null && hdrMetadata.length >= HDR_METADATA_BYTES
+                ? Arrays.copyOf(hdrMetadata, hdrMetadata.length)
+                : null;
+        renderer.setHdrMetadata(copy);
+        queueEvent(new Runnable() {
+            @Override
+            public void run() {
+                renderer.applyPendingHdrMetadata();
+            }
+        });
     }
 
     @Override
@@ -179,7 +210,9 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
     private final class VideoRenderer implements Renderer {
         private final AtomicBoolean frameAvailable = new AtomicBoolean(false);
         private final AtomicBoolean pendingBufferSizeUpdate = new AtomicBoolean(false);
+        private final AtomicBoolean pendingHdrMetadataUpdate = new AtomicBoolean(false);
         private final AtomicBoolean renderRequestScheduled = new AtomicBoolean(false);
+        private volatile byte[] pendingHdrMetadata;
         private final float[] transformMatrix = new float[16];
         private final Runnable scheduledFrameRender = new Runnable() {
             @Override
@@ -210,6 +243,83 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             requestRender();
         }
 
+        void setHdrMetadata(byte[] metadata) {
+            pendingHdrMetadata = metadata;
+            pendingHdrMetadataUpdate.set(true);
+        }
+
+        void applyPendingHdrMetadata() {
+            if (!pendingHdrMetadataUpdate.compareAndSet(true, false)) {
+                return;
+            }
+            if (!hdrOutputEnabled) {
+                return;
+            }
+            HdrStaticMetadata parsed = parseHdrStaticMetadata(pendingHdrMetadata);
+            if (parsed == null) {
+                return;
+            }
+
+            android.opengl.EGLDisplay display = EGL14.eglGetCurrentDisplay();
+            android.opengl.EGLSurface drawSurface = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW);
+            if (display == null || display == EGL14.EGL_NO_DISPLAY
+                    || drawSurface == null || drawSurface == EGL14.EGL_NO_SURFACE) {
+                return;
+            }
+
+            String extensions = EGL14.eglQueryString(display, EGL_EXTENSIONS);
+            if (extensions == null) {
+                return;
+            }
+
+            int[] colorspace = new int[1];
+            if (!EGL14.eglQuerySurface(display, drawSurface, EGL_GL_COLORSPACE_KHR, colorspace, 0)
+                    || colorspace[0] != EGL_GL_COLORSPACE_BT2020_PQ_EXT) {
+                return;
+            }
+
+            boolean appliedSmpte = false;
+            if (extensions.contains("EGL_EXT_surface_SMPTE2086_metadata") && parsed.hasMasteringInfo()) {
+                appliedSmpte = setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_RX_EXT, parsed.rx)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_RY_EXT, parsed.ry)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_GX_EXT, parsed.gx)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_GY_EXT, parsed.gy)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_BX_EXT, parsed.bx)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_BY_EXT, parsed.by)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_WHITE_POINT_X_EXT, parsed.wx)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_WHITE_POINT_Y_EXT, parsed.wy)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_MAX_LUMINANCE_EXT, parsed.maxLuminanceScaled)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_MIN_LUMINANCE_EXT, parsed.minLuminanceScaled);
+            }
+
+            boolean appliedCta = false;
+            if (extensions.contains("EGL_EXT_surface_CTA861_3_metadata") && parsed.hasContentLightInfo()) {
+                boolean cllOk = parsed.maxCllScaled <= 0
+                        || setEglSurfaceAttrib(display, drawSurface, EGL_CTA861_3_MAX_CONTENT_LIGHT_LEVEL_EXT, parsed.maxCllScaled);
+                boolean fallOk = parsed.maxFallScaled <= 0
+                        || setEglSurfaceAttrib(display, drawSurface, EGL_CTA861_3_MAX_FRAME_AVERAGE_LEVEL_EXT, parsed.maxFallScaled);
+                appliedCta = cllOk && fallOk;
+            }
+
+            Log.i(TAG, "HDR validation: GLES EGL metadata applied smpte2086=" + appliedSmpte
+                    + ", cta861_3=" + appliedCta
+                    + ", maxMasteringNit=" + parsed.maxLuminanceNits
+                    + ", maxCllNit=" + parsed.maxCllNits
+                    + ", maxFallNit=" + parsed.maxFallNits);
+        }
+
+        private boolean setEglSurfaceAttrib(android.opengl.EGLDisplay display,
+                                            android.opengl.EGLSurface surface,
+                                            int attribute,
+                                            int value) {
+            boolean ok = EGL14.eglSurfaceAttrib(display, surface, attribute, value);
+            if (!ok) {
+                // Consume EGL error so subsequent GL/EGL calls are unaffected.
+                EGL14.eglGetError();
+            }
+            return ok;
+        }
+
         @Override
         public void onSurfaceCreated(GL10 gl, EGLConfig config) {
             destroyInputSurfaceTexture(true);
@@ -217,6 +327,9 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             textureId = GlUtil.createExternalTexture();
             inputSurfaceTexture = new SurfaceTexture(textureId);
             pendingBufferSizeUpdate.set(true);
+            if (pendingHdrMetadata != null) {
+                pendingHdrMetadataUpdate.set(true);
+            }
             maybeUpdateInputSurfaceDefaultSize();
             inputSurfaceTexture.setOnFrameAvailableListener(new SurfaceTexture.OnFrameAvailableListener() {
                 @Override
@@ -254,6 +367,7 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             }
 
             maybeUpdateInputSurfaceDefaultSize();
+            applyPendingHdrMetadata();
 
             boolean decodedFrameUpdated = false;
             if (frameAvailable.compareAndSet(true, false)) {
@@ -459,13 +573,190 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
         }
     }
 
+    static final class HdrStaticMetadata {
+        final int rx, ry, gx, gy, bx, by, wx, wy;
+        final int maxLuminanceNits;
+        final int maxLuminanceScaled;
+        final int minLuminanceScaled;
+        final int maxCllNits;
+        final int maxCllScaled;
+        final int maxFallNits;
+        final int maxFallScaled;
+
+        HdrStaticMetadata(int rx, int ry, int gx, int gy, int bx, int by, int wx, int wy,
+                          int maxLuminanceNits, int maxLuminanceScaled, int minLuminanceScaled,
+                          int maxCllNits, int maxCllScaled, int maxFallNits, int maxFallScaled) {
+            this.rx = rx;
+            this.ry = ry;
+            this.gx = gx;
+            this.gy = gy;
+            this.bx = bx;
+            this.by = by;
+            this.wx = wx;
+            this.wy = wy;
+            this.maxLuminanceNits = maxLuminanceNits;
+            this.maxLuminanceScaled = maxLuminanceScaled;
+            this.minLuminanceScaled = minLuminanceScaled;
+            this.maxCllNits = maxCllNits;
+            this.maxCllScaled = maxCllScaled;
+            this.maxFallNits = maxFallNits;
+            this.maxFallScaled = maxFallScaled;
+        }
+
+        boolean hasMasteringInfo() {
+            return maxLuminanceNits > 0 && rx > 0 && ry > 0 && gx > 0 && gy > 0 && bx > 0 && by > 0 && wx > 0 && wy > 0;
+        }
+
+        boolean hasContentLightInfo() {
+            return maxCllNits > 0 || maxFallNits > 0;
+        }
+    }
+
+    static HdrStaticMetadata parseHdrStaticMetadata(byte[] rawMetadata) {
+        if (rawMetadata == null || rawMetadata.length < HDR_METADATA_BYTES) {
+            return null;
+        }
+        ByteBuffer buf = ByteBuffer.wrap(rawMetadata).order(ByteOrder.LITTLE_ENDIAN);
+        int rx = buf.getShort() & 0xFFFF;
+        int ry = buf.getShort() & 0xFFFF;
+        int gx = buf.getShort() & 0xFFFF;
+        int gy = buf.getShort() & 0xFFFF;
+        int bx = buf.getShort() & 0xFFFF;
+        int by = buf.getShort() & 0xFFFF;
+        int wx = buf.getShort() & 0xFFFF;
+        int wy = buf.getShort() & 0xFFFF;
+        int maxLuminanceNits = buf.getShort() & 0xFFFF;
+        int minLuminanceRaw = buf.getShort() & 0xFFFF;
+        int maxCllNits = buf.getShort() & 0xFFFF;
+        int maxFallNits = buf.getShort() & 0xFFFF;
+
+        return new HdrStaticMetadata(
+                rx, ry, gx, gy, bx, by, wx, wy,
+                maxLuminanceNits,
+                scaleNitsForEgl(maxLuminanceNits),
+                clampToEglInt((long) minLuminanceRaw * 5L),
+                maxCllNits,
+                scaleNitsForEgl(maxCllNits),
+                maxFallNits,
+                scaleNitsForEgl(maxFallNits));
+    }
+
+    private static int scaleNitsForEgl(int nits) {
+        return clampToEglInt((long) nits * EGL_METADATA_SCALING_EXT);
+    }
+
+    private static int clampToEglInt(long value) {
+        if (value <= 0L) {
+            return 0;
+        }
+        return value > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) value;
+    }
+
+    private static final class HdrEglConfigChooser implements GLSurfaceView.EGLConfigChooser {
+        private final boolean hdrOutputEnabled;
+        private volatile boolean tenBitConfigChosen;
+
+        private HdrEglConfigChooser(boolean hdrOutputEnabled) {
+            this.hdrOutputEnabled = hdrOutputEnabled;
+        }
+
+        @Override
+        public EGLConfig chooseConfig(EGL10 egl, EGLDisplay display) {
+            EGLConfig config = null;
+            if (hdrOutputEnabled) {
+                config = chooseComponentConfig(egl, display, 10, 10, 10, 2);
+                tenBitConfigChosen = config != null;
+                if (config == null) {
+                    Log.w(TAG, "No RGB10_A2 EGL config; falling back to RGBA_8888 for GLES HDR");
+                }
+            }
+            if (config == null) {
+                config = chooseComponentConfig(egl, display, 8, 8, 8, 8);
+                tenBitConfigChosen = false;
+            }
+            if (config == null) {
+                throw new IllegalArgumentException("No compatible EGL window config");
+            }
+
+            int[] value = new int[1];
+            int red = getConfigAttribute(egl, display, config, EGL10.EGL_RED_SIZE, value);
+            int green = getConfigAttribute(egl, display, config, EGL10.EGL_GREEN_SIZE, value);
+            int blue = getConfigAttribute(egl, display, config, EGL10.EGL_BLUE_SIZE, value);
+            int alpha = getConfigAttribute(egl, display, config, EGL10.EGL_ALPHA_SIZE, value);
+            Log.i(TAG, "EGL config selected: rgba=" + red + "/" + green + "/" + blue + "/" + alpha
+                    + ", tenBit=" + tenBitConfigChosen + ", hdrRequested=" + hdrOutputEnabled);
+            return config;
+        }
+
+        boolean isTenBitConfigChosen() {
+            return tenBitConfigChosen;
+        }
+
+        private EGLConfig chooseComponentConfig(EGL10 egl,
+                                                EGLDisplay display,
+                                                int red,
+                                                int green,
+                                                int blue,
+                                                int alpha) {
+            int[] attributes = new int[] {
+                    EGL10.EGL_RED_SIZE, red,
+                    EGL10.EGL_GREEN_SIZE, green,
+                    EGL10.EGL_BLUE_SIZE, blue,
+                    EGL10.EGL_ALPHA_SIZE, alpha,
+                    EGL10.EGL_DEPTH_SIZE, 0,
+                    EGL10.EGL_STENCIL_SIZE, 0,
+                    EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                    EGL10.EGL_SURFACE_TYPE, EGL10.EGL_WINDOW_BIT,
+                    EGL10.EGL_NONE
+            };
+            int[] count = new int[1];
+            if (!egl.eglChooseConfig(display, attributes, null, 0, count) || count[0] <= 0) {
+                return null;
+            }
+            EGLConfig[] configs = new EGLConfig[count[0]];
+            if (!egl.eglChooseConfig(display, attributes, configs, configs.length, count) || count[0] <= 0) {
+                return null;
+            }
+
+            int[] value = new int[1];
+            for (int i = 0; i < count[0]; i++) {
+                EGLConfig candidate = configs[i];
+                if (candidate == null) {
+                    continue;
+                }
+                int r = getConfigAttribute(egl, display, candidate, EGL10.EGL_RED_SIZE, value);
+                int g = getConfigAttribute(egl, display, candidate, EGL10.EGL_GREEN_SIZE, value);
+                int b = getConfigAttribute(egl, display, candidate, EGL10.EGL_BLUE_SIZE, value);
+                int a = getConfigAttribute(egl, display, candidate, EGL10.EGL_ALPHA_SIZE, value);
+                int d = getConfigAttribute(egl, display, candidate, EGL10.EGL_DEPTH_SIZE, value);
+                int s = getConfigAttribute(egl, display, candidate, EGL10.EGL_STENCIL_SIZE, value);
+                if (r == red && g == green && b == blue && a == alpha && d == 0 && s == 0) {
+                    return candidate;
+                }
+            }
+            return configs[0];
+        }
+
+        private int getConfigAttribute(EGL10 egl,
+                                       EGLDisplay display,
+                                       EGLConfig config,
+                                       int attribute,
+                                       int[] value) {
+            return egl.eglGetConfigAttrib(display, config, attribute, value) ? value[0] : -1;
+        }
+    }
+
     private static final class WindowSurfaceFactory implements EGLWindowSurfaceFactory {
         private final boolean requireSecure;
         private final boolean hdrOutputEnabled;
+        private final HdrEglConfigChooser configChooser;
 
-        private WindowSurfaceFactory(boolean requireSecure, boolean hdrOutputEnabled) {
+        private WindowSurfaceFactory(boolean requireSecure,
+                                     boolean hdrOutputEnabled,
+                                     HdrEglConfigChooser configChooser) {
             this.requireSecure = requireSecure;
             this.hdrOutputEnabled = hdrOutputEnabled;
+            this.configChooser = configChooser;
         }
 
         @Override
@@ -485,7 +776,8 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
                 EGLSurface hdrSurface = egl.eglCreateWindowSurface(display, config, nativeWindow, hdrAttribs);
                 int error = egl.eglGetError();
                 if (hdrSurface != null && hdrSurface != EGL10.EGL_NO_SURFACE && error == EGL10.EGL_SUCCESS) {
-                    Log.i(TAG, "HDR validation: GLES EGL surface colorspace=BT2020_PQ");
+                    Log.i(TAG, "HDR validation: GLES EGL surface colorspace=BT2020_PQ, tenBit="
+                            + configChooser.isTenBitConfigChosen());
                     return hdrSurface;
                 }
                 Log.w(TAG, "Failed to create GLES HDR EGL surface, error=0x"
@@ -496,7 +788,8 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
                     ? new int[] {EGL_PROTECTED_CONTENT_EXT, EGL14.EGL_TRUE, EGL10.EGL_NONE}
                     : new int[] {EGL10.EGL_NONE};
             EGLSurface surface = egl.eglCreateWindowSurface(display, config, nativeWindow, attribList);
-            Log.i(TAG, "HDR validation: GLES EGL surface colorspace=DEFAULT, hdrRequested=" + hdrOutputEnabled);
+            Log.i(TAG, "HDR validation: GLES EGL surface colorspace=DEFAULT, hdrRequested=" + hdrOutputEnabled
+                    + ", tenBit=" + configChooser.isTenBitConfigChosen());
             return surface;
         }
 
