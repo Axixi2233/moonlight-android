@@ -1,6 +1,7 @@
 include ':app'
 include ':optional-haptics-api'
 include ':optional-stereo3d-api'
+include ':optional-framegen-api'
 
 def includeKishiHaptics = providers.gradleProperty('includeKishiHaptics')
         .map { it.toBoolean() }
@@ -28,6 +29,20 @@ gradle.ext.hasStereo3dAi = hasStereo3dAi
 if (hasStereo3dAi) {
     include ':stereo3d-ai'
     project(':stereo3d-ai').projectDir = stereo3dAiDir
+}
+
+def includeVulkanFrameGen = providers.gradleProperty('includeVulkanFrameGen')
+        .map { it.toBoolean() }
+        .getOrElse(true)
+def vulkanFrameGenDir = file('private/vulkan-framegen-an')
+def hasVulkanFrameGen = includeVulkanFrameGen &&
+        new File(vulkanFrameGenDir, 'build.gradle').isFile()
+
+gradle.ext.hasVulkanFrameGen = hasVulkanFrameGen
+
+if (hasVulkanFrameGen) {
+    include ':vulkan-framegen'
+    project(':vulkan-framegen').projectDir = vulkanFrameGenDir
 }
 
 def protectPrivateModules = providers.gradleProperty('protectPrivateModules')

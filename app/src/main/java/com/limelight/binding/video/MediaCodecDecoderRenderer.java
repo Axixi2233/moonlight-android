@@ -38,6 +38,7 @@ import android.preference.PreferenceManager;
 import android.util.Range;
 import android.view.Choreographer;
 import android.view.Surface;
+import com.limelight.framegen.FrameGenTimestamp;
 import android.view.SurfaceHolder;
 
 public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements Choreographer.FrameCallback {
@@ -127,7 +128,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int lastFrameNumber;
     private int refreshRate;
     private PreferenceConfiguration prefs;
-    private boolean forceImmediateRendering;
+    private volatile boolean forceImmediateRendering;
+    private volatile boolean tagFrameGenTimestamps;
+    private long frameGenSequence;
 
     private long firstPerfStatsTimestamp;
     private LinkedBlockingQueue<Integer> outputBufferQueue = new LinkedBlockingQueue<>();
@@ -619,6 +622,26 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
     }
 
+    public void setForceImmediateRendering(boolean immediate) {
+        this.forceImmediateRendering = immediate || MediaCodecHelper.shouldApplyXiaomiXringO1Optimizations(prefs);
+    }
+
+    public void setTagFrameGenTimestamps(boolean enabled) {
+        this.tagFrameGenTimestamps = enabled;
+    }
+
+    private void releaseRenderedOutputBuffer(int bufferIndex, long defaultTimestampNs) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            long renderTimestampNs = tagFrameGenTimestamps
+                    ? FrameGenTimestamp.encodeSurfaceTimestamp(System.nanoTime(), ++frameGenSequence)
+                    : defaultTimestampNs;
+            videoDecoder.releaseOutputBuffer(bufferIndex, renderTimestampNs);
+        }
+        else {
+            videoDecoder.releaseOutputBuffer(bufferIndex, true);
+        }
+    }
+
     public void setFirstFrameListener(FirstFrameListener listener) {
         this.firstFrameListener = listener;
     }
@@ -1086,7 +1109,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             if (nextOutputBuffer != null) {
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        videoDecoder.releaseOutputBuffer(nextOutputBuffer, frameTimeNanos);
+                    releaseRenderedOutputBuffer(nextOutputBuffer, frameTimeNanos);
                     }
                     else {
                         videoDecoder.releaseOutputBuffer(nextOutputBuffer, true);
@@ -1182,6 +1205,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                             if (forceImmediateRendering || prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED) {
                                 // Get the last output buffer in the queue
                                 while ((outIndex = videoDecoder.dequeueOutputBuffer(info, 0)) >= 0) {
+                                    if (tagFrameGenTimestamps) {
+                                        frameGenSequence++;
+                                    }
                                     videoDecoder.releaseOutputBuffer(lastIndex, false);
 
                                     numFramesOut++;
@@ -1195,7 +1221,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                     // In max smoothness or cap FPS mode, we want to never drop frames
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                                         // Use a PTS that will cause this frame to never be dropped
-                                        videoDecoder.releaseOutputBuffer(lastIndex, 0);
+                                        releaseRenderedOutputBuffer(lastIndex, 0);
                                     }
                                     else {
                                         videoDecoder.releaseOutputBuffer(lastIndex, true);
@@ -1205,7 +1231,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                                         // Use a PTS that will cause this frame to be dropped if another comes in within
                                         // the same V-sync period
-                                        videoDecoder.releaseOutputBuffer(lastIndex, System.nanoTime());
+                                        releaseRenderedOutputBuffer(lastIndex, System.nanoTime());
                                     }
                                     else {
                                         videoDecoder.releaseOutputBuffer(lastIndex, true);

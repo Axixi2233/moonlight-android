@@ -469,6 +469,10 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
                 }
             });
             fragment.setPrefConfig(game==null?new PreferenceConfiguration():game.prefConfig);
+            if (game != null) {
+                fragment.setVulkanFrameGenHotToggle(game.isVulkanRenderingActive(),
+                        enabled -> game.setVulkanFrameGenerationEnabled(enabled));
+            }
             fragment.show(getFragmentManager());
             return;
         }

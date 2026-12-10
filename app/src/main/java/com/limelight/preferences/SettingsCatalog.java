@@ -30,7 +30,7 @@ final class SettingsCatalog {
             new Section("画面布局", "checkbox_stretch_video", "checkbox_cutout_mode_video",
                 "checkbox_auto_screen_orientation", "checkbox_enable_portrait", "screen_gravity_list",
                 "checkbox_keep_video_zoom_on_disable"),
-            new Section("画面增强", "list_video_render_mode", "list_fsr_target", "list_fsr_sharpness",
+            new Section("画面增强", "list_video_render_mode", "list_vulkan_frame_gen", "list_fsr_target", "list_fsr_sharpness",
                 "list_fsr_hdr_output", "list_stereo_3d_mode", "list_stereo_3d_depth",
                 "list_stereo_3d_convergence", "checkbox_stereo_3d_swap_eyes", "checkbox_enable_hdr",
                 "checkbox_enable_hdr_high_brightness", "checkbox_full_range"),

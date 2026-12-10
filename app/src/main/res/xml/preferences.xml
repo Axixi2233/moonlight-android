@@ -82,8 +82,16 @@
             android:title="渲染模式"
             android:entries="@array/video_render_mode_names"
             android:entryValues="@array/video_render_mode_values"
-            android:summary="GLES 渲染支持 FSR 和画面处理功能。"
+            android:summary="系统直出延迟最低；GLES 支持 FSR 与 3D；Vulkan 支持光流插帧与 FSR。"
             android:defaultValue="system" />
+
+        <ListPreference
+            android:key="list_vulkan_frame_gen"
+            android:title="画面插帧"
+            android:entries="@array/vulkan_frame_gen_names"
+            android:entryValues="@array/vulkan_frame_gen_values"
+            android:summary="仅 Vulkan 渲染支持。将 30/45/60/72 FPS 补帧至 2 倍（需屏幕刷新率满足倍数），约增加半帧延迟，更适合单机游戏。"
+            android:defaultValue="off" />
 
         <ListPreference
             android:key="list_stereo_3d_mode"

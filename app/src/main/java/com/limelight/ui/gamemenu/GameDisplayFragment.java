@@ -13,6 +13,7 @@ import com.limelight.R;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.BaseFragmentDialog.BaseGameMenuDialog;
 import com.limelight.utils.UiHelper;
+import com.limelight.vulkan.OptionalVulkanVideoLoader;
 
 /**
  * Description
@@ -69,6 +70,10 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
     private RadioGroup rg_game_display_hdr_high_brightness;
 
     private RadioGroup rg_game_display_render_mode;
+    private View rbt_game_display_render_mode_vulkan;
+    private View v_game_display_vulkan_frame_gen_section;
+    private RadioGroup rg_game_display_vulkan_frame_gen;
+    private View tx_game_display_fsr_hdr_output_label;
 
     private RadioGroup rg_game_display_gamepad_emulation;
 
@@ -115,6 +120,9 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
     private boolean exDiaplay;
 
     private String renderModePending = PreferenceConfiguration.VIDEO_RENDER_MODE_SYSTEM;
+    private String vulkanFrameGenPending = PreferenceConfiguration.VULKAN_FRAME_GEN_OFF;
+    private boolean vulkanHotToggleSupported;
+    private OnFrameGenHotToggle onFrameGenHotToggle;
 
     private String stereo3dModePending = PreferenceConfiguration.STEREO_3D_MODE_OFF;
 
@@ -165,6 +173,10 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
         v_game_display_hdr_high_brightness=v.findViewById(R.id.v_game_display_hdr_high_brightness);
         rg_game_display_hdr_high_brightness=v.findViewById(R.id.rg_game_display_hdr_high_brightness);
         rg_game_display_render_mode=v.findViewById(R.id.rg_game_display_render_mode);
+        rbt_game_display_render_mode_vulkan=v.findViewById(R.id.rbt_game_display_render_mode_vulkan);
+        v_game_display_vulkan_frame_gen_section=v.findViewById(R.id.v_game_display_vulkan_frame_gen_section);
+        rg_game_display_vulkan_frame_gen=v.findViewById(R.id.rg_game_display_vulkan_frame_gen);
+        tx_game_display_fsr_hdr_output_label=v.findViewById(R.id.tx_game_display_fsr_hdr_output_label);
         rg_game_display_gamepad_emulation=v.findViewById(R.id.rg_game_display_gamepad_emulation);
         v_game_display_ds5_controller_speaker=v.findViewById(R.id.v_game_display_ds5_controller_speaker);
         rg_game_display_ds5_controller_speaker=v.findViewById(R.id.rg_game_display_ds5_controller_speaker);
@@ -193,14 +205,22 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
             fps=prefConfig.fps;
             direction=prefConfig.enablePortrait;
             exDiaplay=prefConfig.enableExDisplay;
-            renderModePending = prefConfig.videoRenderMode == PreferenceConfiguration.VideoRenderMode.GLES
-                    ? PreferenceConfiguration.VIDEO_RENDER_MODE_GLES
-                    : PreferenceConfiguration.VIDEO_RENDER_MODE_SYSTEM;
+            renderModePending = PreferenceConfiguration.toVideoRenderModePrefValue(prefConfig.videoRenderMode);
+            if (!OptionalVulkanVideoLoader.isModuleIncluded()
+                    && PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN.equalsIgnoreCase(renderModePending)) {
+                renderModePending = PreferenceConfiguration.VIDEO_RENDER_MODE_SYSTEM;
+            }
+            vulkanFrameGenPending = PreferenceConfiguration.normalizeVulkanFrameGenMode(
+                    prefConfig.vulkanFrameGenMode);
             gamepadEmulationPending = PreferenceConfiguration.normalizeGamepadEmulation(
                     prefConfig.gamepadEmulation);
             ds5ControllerSpeakerPending = prefConfig.ds5ControllerSpeakerEnabled;
             ds5NativePcmPending = prefConfig.ds5NativePcmEnabled;
         }
+        vulkanFrameGenPending = PreferenceConfiguration.normalizeVulkanFrameGenMode(
+                PreferenceManager.getDefaultSharedPreferences(getActivity())
+                        .getString(PreferenceConfiguration.VULKAN_FRAME_GEN_PREF_STRING,
+                                PreferenceConfiguration.VULKAN_FRAME_GEN_OFF));
         fsrTargetPending = PreferenceManager.getDefaultSharedPreferences(getActivity())
                 .getString("list_fsr_target", "off");
         stereo3dModePending = PreferenceConfiguration.normalizeStereo3dMode(
@@ -227,6 +247,7 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
         initVideoFormat();
         initEnfoce();
         initRenderMode();
+        initVulkanFrameGen();
         initGamepadEmulation();
         initDs5ControllerSpeaker();
         initDs5NativePcm();
@@ -361,6 +382,14 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
         rg_game_display_render_mode.setOnCheckedChangeListener((group, checkedId) -> {
             if (checkedId == R.id.rbt_game_display_render_mode_gles) {
                 renderModePending = PreferenceConfiguration.VIDEO_RENDER_MODE_GLES;
+                vulkanFrameGenPending = PreferenceConfiguration.VULKAN_FRAME_GEN_OFF;
+                rg_game_display_vulkan_frame_gen.check(R.id.rbt_game_display_vulkan_frame_gen_off);
+            }
+            else if (checkedId == R.id.rbt_game_display_render_mode_vulkan
+                    && OptionalVulkanVideoLoader.isModuleIncluded()) {
+                renderModePending = PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN;
+                stereo3dModePending = PreferenceConfiguration.STEREO_3D_MODE_OFF;
+                rg_game_display_stereo_3d.check(R.id.rbt_game_display_stereo_3d_off);
             }
             else {
                 renderModePending = PreferenceConfiguration.VIDEO_RENDER_MODE_SYSTEM;
@@ -368,9 +397,31 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
                 rg_game_display_stereo_3d.check(R.id.rbt_game_display_stereo_3d_off);
                 fsrTargetPending = "off";
                 rg_game_display_fsr.check(R.id.rbt_game_display_fsr_1);
+                vulkanFrameGenPending = PreferenceConfiguration.VULKAN_FRAME_GEN_OFF;
+                rg_game_display_vulkan_frame_gen.check(R.id.rbt_game_display_vulkan_frame_gen_off);
             }
+            updateVulkanFrameGenState();
             updateStereo3dDetailState();
             updateFsrDetailState();
+        });
+
+        rg_game_display_vulkan_frame_gen.setOnCheckedChangeListener((group, checkedId) -> {
+            String nextMode = checkedId == R.id.rbt_game_display_vulkan_frame_gen_2x
+                    ? PreferenceConfiguration.VULKAN_FRAME_GEN_2X
+                    : PreferenceConfiguration.VULKAN_FRAME_GEN_OFF;
+            boolean changed = !nextMode.equalsIgnoreCase(vulkanFrameGenPending);
+            vulkanFrameGenPending = nextMode;
+            if (changed && vulkanHotToggleSupported && onFrameGenHotToggle != null
+                    && PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN.equalsIgnoreCase(renderModePending)) {
+                PreferenceManager.getDefaultSharedPreferences(getActivity())
+                        .edit()
+                        .putString(PreferenceConfiguration.VULKAN_FRAME_GEN_PREF_STRING, vulkanFrameGenPending)
+                        .apply();
+                if (prefConfig != null) {
+                    prefConfig.vulkanFrameGenMode = vulkanFrameGenPending;
+                }
+                onFrameGenHotToggle.onToggle(PreferenceConfiguration.isVulkanFrameGenEnabled(vulkanFrameGenPending));
+            }
         });
 
         rg_game_display_stereo_3d.setOnCheckedChangeListener((group, checkedId) -> {
@@ -640,10 +691,35 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
     }
 
     private void initRenderMode() {
-        rg_game_display_render_mode.check(
-                PreferenceConfiguration.VIDEO_RENDER_MODE_GLES.equalsIgnoreCase(renderModePending)
-                        ? R.id.rbt_game_display_render_mode_gles
-                        : R.id.rbt_game_display_render_mode_system);
+        boolean vulkanAvailable = OptionalVulkanVideoLoader.isModuleIncluded();
+        if (rbt_game_display_render_mode_vulkan != null) {
+            rbt_game_display_render_mode_vulkan.setVisibility(vulkanAvailable ? View.VISIBLE : View.GONE);
+        }
+        if (vulkanAvailable && PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN.equalsIgnoreCase(renderModePending)) {
+            rg_game_display_render_mode.check(R.id.rbt_game_display_render_mode_vulkan);
+        }
+        else if (PreferenceConfiguration.VIDEO_RENDER_MODE_GLES.equalsIgnoreCase(renderModePending)) {
+            rg_game_display_render_mode.check(R.id.rbt_game_display_render_mode_gles);
+        }
+        else {
+            rg_game_display_render_mode.check(R.id.rbt_game_display_render_mode_system);
+        }
+    }
+
+    private void initVulkanFrameGen() {
+        rg_game_display_vulkan_frame_gen.check(
+                PreferenceConfiguration.isVulkanFrameGenEnabled(vulkanFrameGenPending)
+                        ? R.id.rbt_game_display_vulkan_frame_gen_2x
+                        : R.id.rbt_game_display_vulkan_frame_gen_off);
+        updateVulkanFrameGenState();
+    }
+
+    private void updateVulkanFrameGenState() {
+        boolean showVulkanFg = OptionalVulkanVideoLoader.isModuleIncluded()
+                && PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN.equalsIgnoreCase(renderModePending);
+        if (v_game_display_vulkan_frame_gen_section != null) {
+            v_game_display_vulkan_frame_gen_section.setVisibility(showVulkanFg ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void initStereo3d() {
@@ -718,12 +794,20 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
     private void updateFsrDetailState() {
         boolean glesRendering = PreferenceConfiguration.VIDEO_RENDER_MODE_GLES
                 .equalsIgnoreCase(renderModePending);
-        int fsrSectionVisibility = glesRendering ? View.VISIBLE : View.GONE;
+        boolean vulkanRendering = OptionalVulkanVideoLoader.isModuleIncluded()
+                && PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN.equalsIgnoreCase(renderModePending);
+        boolean gpuRendering = glesRendering || vulkanRendering;
+        int fsrSectionVisibility = gpuRendering ? View.VISIBLE : View.GONE;
         v_game_display_fsr_header.setVisibility(fsrSectionVisibility);
         rg_game_display_fsr.setVisibility(fsrSectionVisibility);
-        boolean fsrEnabledPending = glesRendering && !"off".equalsIgnoreCase(fsrTargetPending);
+        boolean fsrEnabledPending = gpuRendering && !"off".equalsIgnoreCase(fsrTargetPending);
         int visibility = fsrEnabledPending ? View.VISIBLE : View.GONE;
         v_game_display_fsr_details.setVisibility(visibility);
+        int hdrOutputVisibility = (glesRendering && fsrEnabledPending) ? View.VISIBLE : View.GONE;
+        if (tx_game_display_fsr_hdr_output_label != null) {
+            tx_game_display_fsr_hdr_output_label.setVisibility(hdrOutputVisibility);
+        }
+        rg_game_display_fsr_hdr_output.setVisibility(hdrOutputVisibility);
     }
 
     private void updateStereo3dDetailState() {
@@ -828,6 +912,7 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
                     .putBoolean("checkbox_enable_exdisplay",exDiaplay)
                     .putBoolean(PreferenceConfiguration.CHECKBOX_ENABLE_PORTRAIT,direction)
                     .putString(PreferenceConfiguration.VIDEO_RENDER_MODE_PREF_STRING, renderModePending)
+                    .putString(PreferenceConfiguration.VULKAN_FRAME_GEN_PREF_STRING, vulkanFrameGenPending)
                     .putString(PreferenceConfiguration.STEREO_3D_MODE_PREF_STRING, stereo3dModePending)
                     .putString(PreferenceConfiguration.STEREO_3D_DEPTH_PREF_STRING, stereo3dDepthPending)
                     .putString(PreferenceConfiguration.STEREO_3D_CONVERGENCE_PREF_STRING,
@@ -851,10 +936,8 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
                 prefConfig.fps=fps;
                 prefConfig.enablePortrait=direction;
                 prefConfig.enableExDisplay=exDiaplay;
-                prefConfig.videoRenderMode = PreferenceConfiguration.VIDEO_RENDER_MODE_GLES
-                        .equalsIgnoreCase(renderModePending)
-                        ? PreferenceConfiguration.VideoRenderMode.GLES
-                        : PreferenceConfiguration.VideoRenderMode.SYSTEM;
+                prefConfig.videoRenderMode = PreferenceConfiguration.parseVideoRenderMode(renderModePending);
+                prefConfig.vulkanFrameGenMode = vulkanFrameGenPending;
                 prefConfig.stereo3dMode = stereo3dModePending;
                 prefConfig.stereo3dDepth = stereo3dDepthPending;
                 prefConfig.stereo3dConvergence = stereo3dConvergencePending;
@@ -946,5 +1029,14 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
 
     public void setOnClick(onClick onClick) {
         this.onClick = onClick;
+    }
+
+    public interface OnFrameGenHotToggle {
+        void onToggle(boolean enabled);
+    }
+
+    public void setVulkanFrameGenHotToggle(boolean activeVulkanSession, OnFrameGenHotToggle listener) {
+        this.vulkanHotToggleSupported = activeVulkanSession;
+        this.onFrameGenHotToggle = listener;
     }
 }

@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
 def privateModuleProtectionEnabled = gradle.ext.protectPrivateModules &&
-        (gradle.ext.hasKishiHaptics || gradle.ext.hasStereo3dAi)
+        (gradle.ext.hasKishiHaptics || gradle.ext.hasStereo3dAi || gradle.ext.hasVulkanFrameGen)
 
 android {
     ndkVersion "27.0.12077973"
@@ -14,11 +14,12 @@ android {
         minSdk 21
         targetSdk 34
 
-        versionName "26.12.02"
-        versionCode = 500
-        buildConfigField "int", "AXI_CODE", "34"
+        versionName "26.12.10"
+        versionCode = 501
+        buildConfigField "int", "AXI_CODE", "35"
         buildConfigField "boolean", "HAS_KISHI_HAPTICS", gradle.ext.hasKishiHaptics.toString()
         buildConfigField "boolean", "HAS_STEREO3D_AI", gradle.ext.hasStereo3dAi.toString()
+        buildConfigField "boolean", "HAS_VULKAN_FRAMEGEN", gradle.ext.hasVulkanFrameGen.toString()
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
 
@@ -159,11 +160,15 @@ android {
 dependencies {
     implementation project(':optional-haptics-api')
     implementation project(':optional-stereo3d-api')
+    implementation project(':optional-framegen-api')
     if (gradle.ext.hasKishiHaptics) {
         implementation project(':kishi-haptics')
     }
     if (gradle.ext.hasStereo3dAi) {
         implementation project(':stereo3d-ai')
+    }
+    if (gradle.ext.hasVulkanFrameGen) {
+        implementation project(':vulkan-framegen')
     }
     implementation files('libs/axi_gamepad_1.0.6.aar')
     implementation 'org.bouncycastle:bcprov-jdk18on:1.77'

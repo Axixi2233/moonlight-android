@@ -51,6 +51,9 @@ app/.externalNativeBuild/
 # Optional private AI 2D-to-3D implementation
 /private/3d-sbs-android/
 
+# Optional private Vulkan frame-generation implementation
+/private/vulkan-framegen-an/
+
 # Local project documentation
 /docs/
 

@@ -119,6 +119,7 @@ final class SettingsProfileKeys {
         "list_stereo_3d_depth",
         "list_stereo_3d_mode",
         "list_video_render_mode",
+        "list_vulkan_frame_gen",
         "mouse_gamepad_sensitity",
         "mouse_sc_amount",
         "onscreen_game_pad_skin",

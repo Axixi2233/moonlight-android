@@ -559,7 +559,7 @@
                     android:layout_marginLeft="5dp"
                     android:singleLine="true"
                     android:ellipsize="end"
-                    android:text="GLES渲染支持FSR和画面处理。"
+                    android:text="GLES支持FSR/3D；Vulkan支持光流插帧与FSR。"
                     android:textStyle="italic|bold"
                     android:textColor="#FFC107"
                     android:textSize="6dp" />
@@ -601,7 +601,94 @@
                     android:text="GLES渲染"
                     android:textSize="10dp" />
 
+                <RadioButton
+                    android:id="@+id/rbt_game_display_render_mode_vulkan"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_marginRight="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/ic_game_menu_btn_selector"
+                    android:gravity="center"
+                    android:padding="4dp"
+                    android:button="@null"
+                    android:text="Vulkan渲染"
+                    android:textSize="10dp" />
             </RadioGroup>
+
+            <LinearLayout
+                android:id="@+id/v_game_display_vulkan_frame_gen_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="5dp"
+                    android:layout_marginTop="10dp"
+                    android:layout_marginRight="5dp"
+                    android:layout_marginBottom="5dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="画面插帧"
+                        android:textColor="@android:color/white"
+                        android:textSize="12dp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tx_game_display_vulkan_frame_gen_hint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="5dp"
+                        android:ellipsize="end"
+                        android:singleLine="true"
+                        android:text="Vulkan 2x光流插帧（30/45/60/72FPS，约+半帧延迟）"
+                        android:textColor="#FFC107"
+                        android:textSize="6dp"
+                        android:textStyle="italic|bold" />
+                </LinearLayout>
+
+                <RadioGroup
+                    android:id="@+id/rg_game_display_vulkan_frame_gen"
+                    android:layout_width="match_parent"
+                    android:layout_height="27dp"
+                    android:layout_marginLeft="5dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginRight="5dp"
+                    android:layout_marginBottom="5dp"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/rbt_game_display_vulkan_frame_gen_off"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_marginRight="5dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ic_game_menu_btn_selector"
+                        android:button="@null"
+                        android:gravity="center"
+                        android:padding="4dp"
+                        android:text="关闭"
+                        android:textSize="10dp" />
+
+                    <RadioButton
+                        android:id="@+id/rbt_game_display_vulkan_frame_gen_2x"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_marginRight="5dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ic_game_menu_btn_selector"
+                        android:button="@null"
+                        android:gravity="center"
+                        android:padding="4dp"
+                        android:text="2x 插帧"
+                        android:textSize="10dp" />
+                </RadioGroup>
+
+            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/v_game_display_stereo_3d_header"
@@ -1027,6 +1114,7 @@
                     android:layout_marginTop="8dp"
                     android:layout_marginLeft="5dp"
                     android:layout_marginRight="5dp"
+                    android:id="@+id/tx_game_display_fsr_hdr_output_label"
                     android:text="FSR HDR输出"
                     android:textStyle="italic|bold"
                     android:textColor="@android:color/white"

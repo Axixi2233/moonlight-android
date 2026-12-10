@@ -32,7 +32,8 @@ public class PreferenceConfiguration {
 
     public enum VideoRenderMode {
         SYSTEM,
-        GLES
+        GLES,
+        VULKAN
     }
 
     private static final String LEGACY_RES_FPS_PREF_STRING = "list_resolution_fps";
@@ -45,6 +46,10 @@ public class PreferenceConfiguration {
     public static final String VIDEO_RENDER_MODE_PREF_STRING = "list_video_render_mode";
     public static final String VIDEO_RENDER_MODE_SYSTEM = "system";
     public static final String VIDEO_RENDER_MODE_GLES = "gles";
+    public static final String VIDEO_RENDER_MODE_VULKAN = "vulkan";
+    public static final String VULKAN_FRAME_GEN_PREF_STRING = "list_vulkan_frame_gen";
+    public static final String VULKAN_FRAME_GEN_OFF = "off";
+    public static final String VULKAN_FRAME_GEN_2X = "2x";
     public static final String STEREO_3D_MODE_PREF_STRING = "list_stereo_3d_mode";
     public static final String STEREO_3D_MODE_OFF = "off";
     public static final String STEREO_3D_MODE_SBS = "sbs";
@@ -60,6 +65,34 @@ public class PreferenceConfiguration {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         String raw = prefs.getString(HOST_DISCOVERY_SUBNETS_PREF_STRING, "");
         return raw == null ? "" : raw.trim();
+    }
+
+    public static boolean isVulkanFrameGenEnabled(String mode) {
+        return VULKAN_FRAME_GEN_2X.equalsIgnoreCase(mode);
+    }
+
+    public static String normalizeVulkanFrameGenMode(String mode) {
+        return isVulkanFrameGenEnabled(mode) ? VULKAN_FRAME_GEN_2X : VULKAN_FRAME_GEN_OFF;
+    }
+
+    public static VideoRenderMode parseVideoRenderMode(String mode) {
+        if (VIDEO_RENDER_MODE_VULKAN.equalsIgnoreCase(mode)) {
+            return VideoRenderMode.VULKAN;
+        }
+        if (VIDEO_RENDER_MODE_GLES.equalsIgnoreCase(mode)) {
+            return VideoRenderMode.GLES;
+        }
+        return VideoRenderMode.SYSTEM;
+    }
+
+    public static String toVideoRenderModePrefValue(VideoRenderMode mode) {
+        if (mode == VideoRenderMode.VULKAN) {
+            return VIDEO_RENDER_MODE_VULKAN;
+        }
+        if (mode == VideoRenderMode.GLES) {
+            return VIDEO_RENDER_MODE_GLES;
+        }
+        return VIDEO_RENDER_MODE_SYSTEM;
     }
 
     public static boolean isStereo3dModeEnabled(String mode) {
@@ -241,6 +274,7 @@ public class PreferenceConfiguration {
     public int bitrate;
     public FormatOption videoFormat;
     public VideoRenderMode videoRenderMode;
+    public String vulkanFrameGenMode;
     public String stereo3dMode;
     public String stereo3dDepth;
     public String stereo3dConvergence;
@@ -874,9 +908,12 @@ public class PreferenceConfiguration {
                     .apply();
         }
 
-        config.videoRenderMode = VIDEO_RENDER_MODE_GLES.equalsIgnoreCase(videoRenderMode)
-                ? VideoRenderMode.GLES
-                : VideoRenderMode.SYSTEM;
+        config.videoRenderMode = parseVideoRenderMode(videoRenderMode);
+        config.vulkanFrameGenMode = normalizeVulkanFrameGenMode(
+                prefs.getString(VULKAN_FRAME_GEN_PREF_STRING, VULKAN_FRAME_GEN_OFF));
+
+
+
         config.stereo3dMode = stereo3dMode;
         config.stereo3dDepth = prefs.getString(STEREO_3D_DEPTH_PREF_STRING, "standard");
         config.stereo3dConvergence = prefs.getString(STEREO_3D_CONVERGENCE_PREF_STRING, "standard");

@@ -44,6 +44,7 @@ import com.limelight.StreamLogFilesActivity;
 import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardControllerConfigurationLoader;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.ui.AppDialog;
+import com.limelight.vulkan.OptionalVulkanVideoLoader;
 import com.limelight.utils.PairingBackupManager;
 import com.limelight.log.StreamLogStore;
 import com.limelight.utils.Dialog;
@@ -265,6 +266,7 @@ public class StreamSettings extends Activity {
         private ListPreference fsrTargetPreference;
         private Preference fsrSharpnessPreference;
         private Preference fsrHdrOutputPreference;
+        private ListPreference vulkanFrameGenPreference;
         private ListPreference framePacingPreference;
         private Preference decodeFrameQueuePreference;
 
@@ -326,16 +328,30 @@ public class StreamSettings extends Activity {
                 return;
             }
 
+            boolean vulkanSupported = OptionalVulkanVideoLoader.isModuleIncluded();
             boolean glesRendering = PreferenceConfiguration.VIDEO_RENDER_MODE_GLES
                     .equalsIgnoreCase(renderMode);
+            boolean vulkanRendering = vulkanSupported
+                    && PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN
+                    .equalsIgnoreCase(renderMode);
+            boolean gpuPipeline = glesRendering || vulkanRendering;
+
             if (!glesRendering
                     && PreferenceConfiguration.isStereo3dModeEnabled(stereo3dMode)) {
                 stereo3dMode = PreferenceConfiguration.STEREO_3D_MODE_OFF;
                 stereo3dModePreference.setValue(stereo3dMode);
             }
-            if (!glesRendering && !"off".equalsIgnoreCase(fsrTarget)) {
+            if (!gpuPipeline && !"off".equalsIgnoreCase(fsrTarget)) {
                 fsrTarget = "off";
                 fsrTargetPreference.setValue(fsrTarget);
+            }
+            if (vulkanFrameGenPreference != null) {
+                if (!vulkanRendering
+                        && PreferenceConfiguration.isVulkanFrameGenEnabled(vulkanFrameGenPreference.getValue())) {
+                    vulkanFrameGenPreference.setValue(PreferenceConfiguration.VULKAN_FRAME_GEN_OFF);
+                }
+                setBasicPreferenceVisible(vulkanFrameGenPreference, vulkanRendering);
+                vulkanFrameGenPreference.setEnabled(vulkanRendering);
             }
 
             boolean stereo3dEnabled = glesRendering
@@ -349,13 +365,14 @@ public class StreamSettings extends Activity {
             stereo3dConvergencePreference.setEnabled(stereo3dEnabled);
             stereo3dSwapEyesPreference.setEnabled(stereo3dEnabled);
 
-            boolean fsrEnabled = glesRendering && !"off".equalsIgnoreCase(fsrTarget);
-            setBasicPreferenceVisible(fsrTargetPreference, glesRendering);
+            boolean fsrEnabled = gpuPipeline && !"off".equalsIgnoreCase(fsrTarget);
+            boolean showFsrHdrOutput = glesRendering && fsrEnabled;
+            setBasicPreferenceVisible(fsrTargetPreference, gpuPipeline);
             setBasicPreferenceVisible(fsrSharpnessPreference, fsrEnabled);
-            setBasicPreferenceVisible(fsrHdrOutputPreference, fsrEnabled);
-            fsrTargetPreference.setEnabled(glesRendering);
+            setBasicPreferenceVisible(fsrHdrOutputPreference, showFsrHdrOutput);
+            fsrTargetPreference.setEnabled(gpuPipeline);
             fsrSharpnessPreference.setEnabled(fsrEnabled);
-            fsrHdrOutputPreference.setEnabled(fsrEnabled);
+            fsrHdrOutputPreference.setEnabled(showFsrHdrOutput);
         }
 
         private void updateFramePacingPreferenceState(String framePacingValue) {
@@ -548,6 +565,14 @@ public class StreamSettings extends Activity {
                     PreferenceConfiguration.FSR_TARGET_PREF_STRING);
             fsrSharpnessPreference = findPreference("list_fsr_sharpness");
             fsrHdrOutputPreference = findPreference("list_fsr_hdr_output");
+            vulkanFrameGenPreference = (ListPreference) findPreference(
+                    PreferenceConfiguration.VULKAN_FRAME_GEN_PREF_STRING);
+            if (videoRenderModePref != null && !OptionalVulkanVideoLoader.isModuleIncluded()) {
+                removeValue(PreferenceConfiguration.VIDEO_RENDER_MODE_PREF_STRING,
+                        PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN,
+                        () -> setValue(PreferenceConfiguration.VIDEO_RENDER_MODE_PREF_STRING,
+                                PreferenceConfiguration.VIDEO_RENDER_MODE_SYSTEM));
+            }
             if (videoRenderModePref != null
                     && stereo3dModePreference != null
                     && fsrTargetPreference != null) {
@@ -557,11 +582,19 @@ public class StreamSettings extends Activity {
                     String renderMode = String.valueOf(newValue);
                     String stereo3dMode = stereo3dModePreference.getValue();
                     String fsrTarget = fsrTargetPreference.getValue();
-                    if (!PreferenceConfiguration.VIDEO_RENDER_MODE_GLES.equalsIgnoreCase(renderMode)) {
+                    boolean isGles = PreferenceConfiguration.VIDEO_RENDER_MODE_GLES.equalsIgnoreCase(renderMode);
+                    boolean isVulkan = OptionalVulkanVideoLoader.isModuleIncluded()
+                            && PreferenceConfiguration.VIDEO_RENDER_MODE_VULKAN.equalsIgnoreCase(renderMode);
+                    if (!isGles) {
                         stereo3dMode = PreferenceConfiguration.STEREO_3D_MODE_OFF;
                         stereo3dModePreference.setValue(stereo3dMode);
+                    }
+                    if (!isGles && !isVulkan) {
                         fsrTarget = "off";
                         fsrTargetPreference.setValue(fsrTarget);
+                    }
+                    if (!isVulkan && vulkanFrameGenPreference != null) {
+                        vulkanFrameGenPreference.setValue(PreferenceConfiguration.VULKAN_FRAME_GEN_OFF);
                     }
                     updateVideoRenderPreferenceState(renderMode, stereo3dMode, fsrTarget);
                     return true;
