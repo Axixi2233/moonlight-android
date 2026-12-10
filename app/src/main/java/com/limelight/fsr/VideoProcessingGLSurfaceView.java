@@ -131,15 +131,10 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
 
     public void setHdrMetadata(boolean enabled, byte[] hdrMetadata) {
         byte[] copy = enabled && hdrMetadata != null && hdrMetadata.length >= HDR_METADATA_BYTES
-                ? Arrays.copyOf(hdrMetadata, hdrMetadata.length)
+                ? Arrays.copyOf(hdrMetadata, HDR_METADATA_BYTES)
                 : null;
-        renderer.setHdrMetadata(copy);
-        queueEvent(new Runnable() {
-            @Override
-            public void run() {
-                renderer.applyPendingHdrMetadata();
-            }
-        });
+        renderer.requestedHdrMetadata = copy;
+        queueEvent(() -> renderer.applyHdrMetadata(false));
     }
 
     @Override
@@ -210,9 +205,7 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
     private final class VideoRenderer implements Renderer {
         private final AtomicBoolean frameAvailable = new AtomicBoolean(false);
         private final AtomicBoolean pendingBufferSizeUpdate = new AtomicBoolean(false);
-        private final AtomicBoolean pendingHdrMetadataUpdate = new AtomicBoolean(false);
         private final AtomicBoolean renderRequestScheduled = new AtomicBoolean(false);
-        private volatile byte[] pendingHdrMetadata;
         private final float[] transformMatrix = new float[16];
         private final Runnable scheduledFrameRender = new Runnable() {
             @Override
@@ -235,6 +228,10 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
         private int surfaceHeight = -1;
         private long lastRenderRequestNs;
         private boolean firstDecodedFrameLogged;
+        // Compare immutable snapshots. An update while rendering remains visible on the next draw.
+        private volatile byte[] requestedHdrMetadata;
+        private byte[] lastAppliedHdrMetadata;
+        private android.opengl.EGLSurface lastAppliedMetadataSurface;
 
         void setFrameSize(int width, int height) {
             frameWidth = width;
@@ -243,20 +240,9 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             requestRender();
         }
 
-        void setHdrMetadata(byte[] metadata) {
-            pendingHdrMetadata = metadata;
-            pendingHdrMetadataUpdate.set(true);
-        }
-
-        void applyPendingHdrMetadata() {
-            if (!pendingHdrMetadataUpdate.compareAndSet(true, false)) {
-                return;
-            }
-            if (!hdrOutputEnabled) {
-                return;
-            }
-            HdrStaticMetadata parsed = parseHdrStaticMetadata(pendingHdrMetadata);
-            if (parsed == null) {
+        void applyHdrMetadata(boolean surfaceResized) {
+            byte[] metadata = requestedHdrMetadata;
+            if (!hdrOutputEnabled || (metadata == null && lastAppliedHdrMetadata == null)) {
                 return;
             }
 
@@ -264,6 +250,12 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             android.opengl.EGLSurface drawSurface = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW);
             if (display == null || display == EGL14.EGL_NO_DISPLAY
                     || drawSurface == null || drawSurface == EGL14.EGL_NO_SURFACE) {
+                return;
+            }
+
+            boolean surfaceChanged = !drawSurface.equals(lastAppliedMetadataSurface);
+            if (!shouldApplyHdrMetadataToSurface(surfaceChanged, lastAppliedHdrMetadata, metadata)
+                    && !(surfaceResized && metadata != null)) {
                 return;
             }
 
@@ -278,34 +270,48 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
                 return;
             }
 
+            HdrStaticMetadata parsed = parseHdrStaticMetadata(metadata);
+            HdrStaticMetadata previous = surfaceChanged ? null : parseHdrStaticMetadata(lastAppliedHdrMetadata);
+            boolean hasMasteringInfo = parsed != null && parsed.hasMasteringInfo();
             boolean appliedSmpte = false;
-            if (extensions.contains("EGL_EXT_surface_SMPTE2086_metadata") && parsed.hasMasteringInfo()) {
-                appliedSmpte = setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_RX_EXT, parsed.rx)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_RY_EXT, parsed.ry)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_GX_EXT, parsed.gx)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_GY_EXT, parsed.gy)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_BX_EXT, parsed.bx)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_BY_EXT, parsed.by)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_WHITE_POINT_X_EXT, parsed.wx)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_WHITE_POINT_Y_EXT, parsed.wy)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_MAX_LUMINANCE_EXT, parsed.maxLuminanceScaled)
-                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_MIN_LUMINANCE_EXT, parsed.minLuminanceScaled);
+            if (extensions.contains("EGL_EXT_surface_SMPTE2086_metadata")
+                    && (hasMasteringInfo || (previous != null && previous.hasMasteringInfo()))) {
+                int unset = EGL10.EGL_DONT_CARE;
+                appliedSmpte = setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_RX_EXT, hasMasteringInfo ? parsed.rx : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_RY_EXT, hasMasteringInfo ? parsed.ry : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_GX_EXT, hasMasteringInfo ? parsed.gx : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_GY_EXT, hasMasteringInfo ? parsed.gy : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_BX_EXT, hasMasteringInfo ? parsed.bx : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_DISPLAY_PRIMARY_BY_EXT, hasMasteringInfo ? parsed.by : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_WHITE_POINT_X_EXT, hasMasteringInfo ? parsed.wx : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_WHITE_POINT_Y_EXT, hasMasteringInfo ? parsed.wy : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_MAX_LUMINANCE_EXT, hasMasteringInfo ? parsed.maxLuminanceScaled : unset)
+                        & setEglSurfaceAttrib(display, drawSurface, EGL_SMPTE2086_MIN_LUMINANCE_EXT, hasMasteringInfo ? parsed.minLuminanceScaled : unset);
             }
 
             boolean appliedCta = false;
-            if (extensions.contains("EGL_EXT_surface_CTA861_3_metadata") && parsed.hasContentLightInfo()) {
-                boolean cllOk = parsed.maxCllScaled <= 0
-                        || setEglSurfaceAttrib(display, drawSurface, EGL_CTA861_3_MAX_CONTENT_LIGHT_LEVEL_EXT, parsed.maxCllScaled);
-                boolean fallOk = parsed.maxFallScaled <= 0
-                        || setEglSurfaceAttrib(display, drawSurface, EGL_CTA861_3_MAX_FRAME_AVERAGE_LEVEL_EXT, parsed.maxFallScaled);
-                appliedCta = cllOk && fallOk;
+            if (extensions.contains("EGL_EXT_surface_CTA861_3_metadata")
+                    && ((parsed != null && parsed.hasContentLightInfo())
+                    || (previous != null && previous.hasContentLightInfo()))) {
+                appliedCta = updateContentLightAttribute(display, drawSurface,
+                        EGL_CTA861_3_MAX_CONTENT_LIGHT_LEVEL_EXT,
+                        parsed != null ? parsed.maxCllScaled : 0, previous != null ? previous.maxCllScaled : 0)
+                        & updateContentLightAttribute(display, drawSurface,
+                        EGL_CTA861_3_MAX_FRAME_AVERAGE_LEVEL_EXT,
+                        parsed != null ? parsed.maxFallScaled : 0, previous != null ? previous.maxFallScaled : 0);
             }
 
-            Log.i(TAG, "HDR validation: GLES EGL metadata applied smpte2086=" + appliedSmpte
-                    + ", cta861_3=" + appliedCta
-                    + ", maxMasteringNit=" + parsed.maxLuminanceNits
-                    + ", maxCllNit=" + parsed.maxCllNits
-                    + ", maxFallNit=" + parsed.maxFallNits);
+            Log.i(TAG, "HDR validation: GLES EGL metadata " + (parsed != null ? "set" : "clear")
+                    + ", smpte2086=" + appliedSmpte + ", cta861_3=" + appliedCta);
+            lastAppliedMetadataSurface = drawSurface;
+            lastAppliedHdrMetadata = metadata;
+        }
+
+        private boolean updateContentLightAttribute(android.opengl.EGLDisplay display,
+                                                    android.opengl.EGLSurface surface,
+                                                    int attribute, int value, int previousValue) {
+            return (value <= 0 && previousValue <= 0) || setEglSurfaceAttrib(
+                    display, surface, attribute, value > 0 ? value : EGL10.EGL_DONT_CARE);
         }
 
         private boolean setEglSurfaceAttrib(android.opengl.EGLDisplay display,
@@ -327,9 +333,8 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             textureId = GlUtil.createExternalTexture();
             inputSurfaceTexture = new SurfaceTexture(textureId);
             pendingBufferSizeUpdate.set(true);
-            if (pendingHdrMetadata != null) {
-                pendingHdrMetadataUpdate.set(true);
-            }
+            lastAppliedMetadataSurface = null;
+            lastAppliedHdrMetadata = null;
             maybeUpdateInputSurfaceDefaultSize();
             inputSurfaceTexture.setOnFrameAvailableListener(new SurfaceTexture.OnFrameAvailableListener() {
                 @Override
@@ -347,6 +352,7 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             GLES20.glViewport(0, 0, width, height);
             surfaceWidth = width;
             surfaceHeight = height;
+            applyHdrMetadata(true);
         }
 
         @Override
@@ -367,7 +373,7 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             }
 
             maybeUpdateInputSurfaceDefaultSize();
-            applyPendingHdrMetadata();
+            applyHdrMetadata(false);
 
             boolean decodedFrameUpdated = false;
             if (frameAvailable.compareAndSet(true, false)) {
@@ -571,6 +577,10 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
         public void destroyContext(EGL10 egl, EGLDisplay display, EGLContext context) {
             egl.eglDestroyContext(display, context);
         }
+    }
+
+    static boolean shouldApplyHdrMetadataToSurface(boolean surfaceChanged, byte[] applied, byte[] requested) {
+        return surfaceChanged ? requested != null : !Arrays.equals(applied, requested);
     }
 
     static final class HdrStaticMetadata {

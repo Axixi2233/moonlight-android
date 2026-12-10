@@ -165,4 +165,25 @@ public class VirtualMouseControllerTest {
         assertEquals("LEFT:DOWN", sink.buttonEvents.get(0));
         assertEquals("LEFT:UP", sink.buttonEvents.get(1));
     }
+
+    @Test
+    public void enablingWhileSuppressedDefersInitialAbsolutePositionSyncUntilResumed() {
+        RecordingSink sink = new RecordingSink();
+        VirtualMouseController controller = new VirtualMouseController(sink, new FakeScheduler());
+
+        // Simulates opening virtual mouse from the in-stream GameMenu while menu suppresses input.
+        controller.setInputSuppressed(true);
+        controller.enable();
+        controller.resendCurrentAbsolutePosition(1920f, 1080f);
+        assertEquals(0, sink.absolutePositionCalls);
+        assertFalse(controller.needsAbsolutePositionSync());
+
+        // Menu dismisses -> input unsuppressed -> overlay queries needsAbsolutePositionSync() and resends.
+        controller.setInputSuppressed(false);
+        assertTrue(controller.needsAbsolutePositionSync());
+
+        controller.resendCurrentAbsolutePosition(1920f, 1080f);
+        assertEquals(1, sink.absolutePositionCalls);
+        assertFalse(controller.needsAbsolutePositionSync());
+    }
 }

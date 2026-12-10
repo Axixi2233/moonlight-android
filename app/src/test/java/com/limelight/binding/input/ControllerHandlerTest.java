@@ -157,6 +157,32 @@ public class ControllerHandlerTest {
         assertArrayEquals(original, pcm);
     }
 
+    @Test
+    public void macCommandRemainsDownWhileEitherControllerHoldsIt() {
+        int command = ControllerPacket.SPECIAL_BUTTON_FLAG;
+        int[] inputs = {command | ControllerPacket.LB_FLAG, ControllerPacket.LB_FLAG};
+        assertEquals(command, ControllerHandler.resolveMacMouseEmulationKeyMap(inputs, false));
+        inputs[0] = 0;
+        assertEquals(command, ControllerHandler.resolveMacMouseEmulationKeyMap(inputs, false));
+        inputs[1] = ControllerPacket.A_FLAG;
+        assertEquals(0, ControllerHandler.resolveMacMouseEmulationKeyMap(inputs, false));
+    }
+
+    @Test
+    public void spotlightReleasesOnlyKeysNoControllerIsHolding() {
+        int command = ControllerPacket.SPECIAL_BUTTON_FLAG;
+        int space = ControllerPacket.BACK_FLAG;
+        int[] inputs = {ControllerPacket.LB_FLAG, space};
+        assertEquals(command | space, ControllerHandler.resolveMacMouseEmulationKeyMap(inputs, true));
+        inputs[1] = 0;
+        assertEquals(command, ControllerHandler.resolveMacMouseEmulationKeyMap(inputs, false));
+        inputs[0] = space;
+        assertEquals(space, ControllerHandler.resolveMacMouseEmulationKeyMap(inputs, false));
+        inputs[0] = 0;
+        assertEquals(command | space, ControllerHandler.resolveMacMouseEmulationKeyMap(inputs, true));
+        assertEquals(0, ControllerHandler.resolveMacMouseEmulationKeyMap(inputs, false));
+    }
+
     private static byte[] nativePcmFrames(int frames, int leftHaptic, int rightHaptic) {
         byte[] pcm = new byte[frames * 8];
         for (int frame = 0; frame < frames; frame++) {

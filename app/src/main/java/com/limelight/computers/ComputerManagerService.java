@@ -391,7 +391,13 @@ public class ComputerManagerService extends Service {
 
         /** Save a host confirmed over its pinned GameStream connection after QR pairing. */
         public boolean saveQrPairedComputer(ComputerDetails verified) {
-            return ComputerManagerService.this.saveQrPairedComputer(verified);
+            return savePairedComputer(verified, false);
+        }
+
+        /** Update the selected host after verifying its PIN pairing over HTTPS. */
+        public boolean saveExistingPairedComputer(String expectedUuid, ComputerDetails verified) {
+            return verified != null && expectedUuid != null && expectedUuid.equals(verified.uuid)
+                    && savePairedComputer(verified, true);
         }
 
         public void removeComputer(ComputerDetails computer) {
@@ -769,7 +775,7 @@ public class ComputerManagerService extends Service {
         }
     }
 
-    private boolean saveQrPairedComputer(ComputerDetails verified) {
+    private boolean savePairedComputer(ComputerDetails verified, boolean existingOnly) {
         if (verified.serverCert == null || verified.uuid == null ||
                 verified.pairState != PairingManager.PairState.PAIRED || !getLocalDatabaseReference()) {
             return false;
@@ -786,18 +792,34 @@ public class ComputerManagerService extends Service {
             }
             Object networkLock = current == null ? new Object() : current.networkLock;
             synchronized (networkLock) {
-                ComputerDetails saved = dbManager.getComputerByUUID(verified.uuid);
-                if (saved != null) {
-                    saved.update(verified);
-                } else {
-                    saved = verified;
-                }
-                if (!dbManager.updateComputer(saved)) {
-                    return false;
-                }
-                if (current != null) {
-                    current.computer.serverCert = verified.serverCert;
-                    current.computer.pairState = verified.pairState;
+                ComputerDetails saved;
+                synchronized (pollingTuples) {
+                    if (existingOnly && !pollingTuples.contains(current)) {
+                        return false;
+                    }
+                    saved = dbManager.getComputerByUUID(verified.uuid);
+                    if (saved != null) {
+                        saved.update(verified);
+                    } else if (existingOnly) {
+                        return false;
+                    } else {
+                        saved = verified;
+                    }
+                    if (!dbManager.updateComputer(saved)) {
+                        return false;
+                    }
+                    if (existingOnly) {
+                        // The verified address is the selected route. Keep the saved preference.
+                        current.computer.update(saved);
+                        if (listener != null) {
+                            listener.notifyComputerUpdated(current.computer);
+                        }
+                        return true;
+                    }
+                    if (current != null) {
+                        current.computer.serverCert = verified.serverCert;
+                        current.computer.pairState = verified.pairState;
+                    }
                 }
                 // Passing the saved object keeps the user's preferred route across re-pairing.
                 addTuple(saved);

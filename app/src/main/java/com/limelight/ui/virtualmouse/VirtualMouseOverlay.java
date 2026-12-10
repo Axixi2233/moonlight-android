@@ -205,6 +205,11 @@ public final class VirtualMouseOverlay extends View implements VirtualMouseContr
             clearLocalGestureTracking();
         }
         controller.setInputSuppressed(suppressed);
+        if (!suppressed && controller.needsAbsolutePositionSync()) {
+            updateGeometry();
+            getBaseVideoRect();
+            controller.resendCurrentAbsolutePosition(baseVideoRect.width(), baseVideoRect.height());
+        }
     }
 
     public void cancelActiveInteractions() {

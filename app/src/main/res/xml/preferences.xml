@@ -826,11 +826,13 @@
             android:title="HDR 高亮度"
             android:summary="在支持的设备上提高 HDR 画面亮度"
             android:defaultValue="false" />
+        <!-- Dynamic default (enabled on non-TV ColorOS, disabled elsewhere) is resolved in
+             PreferenceConfiguration.getDefaultEnforceDisplayMode() so setDefaultValues() does
+             not persist false on first launch. -->
         <CheckBoxPreference
             android:key="checkbox_enforce_display_mode"
             android:title="强制显示模式"
-            android:summary="优先使用匹配串流帧率的显示模式；显示异常时可关闭"
-            android:defaultValue="false" />
+            android:summary="优先使用匹配串流帧率的显示模式；显示异常时可关闭" />
         <CheckBoxPreference
             android:key="checkbox_keep_video_zoom_on_disable"
             android:title="保留画面缩放"

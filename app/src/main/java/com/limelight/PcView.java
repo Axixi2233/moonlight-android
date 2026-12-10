@@ -694,35 +694,56 @@ public class PcView extends Activity {
         }
     }
 
+    static boolean isMatchingHostUuid(String expectedUuid, ComputerDetails serverDetails) {
+        return expectedUuid != null && !expectedUuid.isEmpty()
+                && serverDetails != null && expectedUuid.equals(serverDetails.uuid);
+    }
+
+    private boolean verifyAndSavePairing(ComputerManagerService.ComputerManagerBinder binder,
+                                         NvHTTP http, String expectedUuid,
+                                         ComputerDetails.AddressTuple address)
+            throws IOException, XmlPullParserException {
+        ComputerDetails verified = http.getVerifiedPairedComputer();
+        verified.activeAddress = address;
+        return isMatchingHostUuid(expectedUuid, verified)
+                && binder.saveExistingPairedComputer(expectedUuid, verified);
+    }
+
     private void doPair(final ComputerDetails computer) {
         if (computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
             Toast.makeText(PcView.this, getResources().getString(R.string.pair_pc_offline), Toast.LENGTH_SHORT).show();
             return;
         }
-        if (managerBinder == null) {
+        final ComputerManagerService.ComputerManagerBinder binder = managerBinder;
+        if (binder == null) {
             Toast.makeText(PcView.this, getResources().getString(R.string.error_manager_not_running), Toast.LENGTH_LONG).show();
             return;
         }
 
+        final String expectedUuid = computer.uuid;
         Toast.makeText(PcView.this, getResources().getString(R.string.pairing), Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override
             public void run() {
-                NvHTTP httpConn;
                 String message;
                 boolean success = false;
                 try {
                     // Stop updates and wait while pairing
                     stopComputerUpdates(true);
 
-                    httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
-                            computer.httpsPort, managerBinder.getUniqueId(), computer.serverCert,
+                    ComputerDetails.AddressTuple address = ServerHelper.getCurrentAddressFromComputer(computer);
+                    NvHTTP httpConn = new NvHTTP(address,
+                            computer.httpsPort, binder.getUniqueId(), computer.serverCert,
                             PlatformBinding.getCryptoProvider(PcView.this));
                     httpConn.setClientName(DeviceUtils.getManufacturer()+"-"+DeviceUtils.getModel());
-                    if (httpConn.getPairState() == PairState.PAIRED) {
-                        // Don't display any toast, but open the app list
-                        message = null;
-                        success = true;
+                    String serverInfo = httpConn.getServerInfo(true);
+                    ComputerDetails prePairDetails = httpConn.getComputerDetails(serverInfo);
+                    if (!isMatchingHostUuid(expectedUuid, prePairDetails)) {
+                        message = getResources().getString(R.string.pair_fail);
+                    }
+                    else if (prePairDetails.pairState == PairState.PAIRED && computer.serverCert != null) {
+                        success = verifyAndSavePairing(binder, httpConn, expectedUuid, address);
+                        message = success ? null : getResources().getString(R.string.pair_fail);
                     }
                     else {
                         final String pinStr = PairingManager.generatePinString();
@@ -739,8 +760,6 @@ public class PcView extends Activity {
                                 false));
 
                         PairingManager pm = httpConn.getPairingManager();
-
-                        String serverInfo = httpConn.getServerInfo(true);
                         PairState pairState = pm.pair(serverInfo, pinStr);
                         if (pairState == PairState.PIN_WRONG) {
                             message = getResources().getString(R.string.pair_incorrect_pin);
@@ -757,21 +776,8 @@ public class PcView extends Activity {
                             message = getResources().getString(R.string.pair_already_in_progress);
                         }
                         else if (pairState == PairState.PAIRED) {
-                            // Just navigate to the app view without displaying a toast
-                            message = null;
-                            success = true;
-
-                            // Pin this certificate for later HTTPS use
-                            ComputerDetails storedComputer = managerBinder.getComputer(computer.uuid);
-                            if (storedComputer != null) {
-                                storedComputer.serverCert = pm.getPairedCert();
-                                ComputerDetails pairedDetails = httpConn.getComputerDetails(serverInfo);
-                                storedComputer.update(pairedDetails);
-                            }
-
-                            // Invalidate reachability information after pairing to force
-                            // a refresh before reading pair state again
-                            managerBinder.invalidateStateForComputer(computer.uuid);
+                            success = verifyAndSavePairing(binder, httpConn, expectedUuid, address);
+                            message = success ? null : getResources().getString(R.string.pair_fail);
                         }
                         else {
                             // Should be no other values
@@ -797,9 +803,9 @@ public class PcView extends Activity {
                             Toast.makeText(PcView.this, toastMessage, Toast.LENGTH_LONG).show();
                         }
 
-                        if (toastSuccess) {
-                            // Open the app list after a successful pairing attempt
-                            doAppList(computer, true, false);
+                        ComputerDetails pairedComputer = toastSuccess ? binder.getComputer(expectedUuid) : null;
+                        if (pairedComputer != null) {
+                            doAppList(pairedComputer, true, false);
                         }
                         else {
                             // Start polling again if we're still in the foreground

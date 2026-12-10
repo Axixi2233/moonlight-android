@@ -51,6 +51,7 @@ public final class VirtualMouseController {
     private int middleClickGeneration;
     private Runnable pendingMiddleRelease;
     private long scrollRepeatIntervalMs = SCROLL_REPEAT_SLOW_MS;
+    private boolean pendingAbsolutePositionSync;
 
     private final Runnable scrollRepeater = new Runnable() {
         @Override
@@ -123,6 +124,7 @@ public final class VirtualMouseController {
         cancelActiveInteractions();
         state.enabledForCurrentStream = true;
         state.mode = VirtualMouseState.Mode.EXPANDED;
+        pendingAbsolutePositionSync = true;
         notifyStateChanged();
     }
 
@@ -130,6 +132,7 @@ public final class VirtualMouseController {
         cancelActiveInteractions();
         state.enabledForCurrentStream = false;
         state.mode = VirtualMouseState.Mode.HIDDEN;
+        pendingAbsolutePositionSync = false;
         notifyStateChanged();
     }
 
@@ -153,7 +156,14 @@ public final class VirtualMouseController {
             return;
         }
         state.mode = VirtualMouseState.Mode.EXPANDED;
+        pendingAbsolutePositionSync = true;
         notifyStateChanged();
+    }
+
+    boolean needsAbsolutePositionSync() {
+        return pendingAbsolutePositionSync
+                && canSendInput()
+                && state.mode == VirtualMouseState.Mode.EXPANDED;
     }
 
     void collapse() {
@@ -319,12 +329,14 @@ public final class VirtualMouseController {
 
     private void sendCurrentAbsolutePosition(float videoWidthPx, float videoHeightPx) {
         if (!canSendInput()) {
+            pendingAbsolutePositionSync = true;
             return;
         }
         float width = Math.max(videoWidthPx, 1f);
         float height = Math.max(videoHeightPx, 1f);
         sink.sendAbsolutePosition(state.cursorNormalizedX * width,
                 state.cursorNormalizedY * height, width, height);
+        pendingAbsolutePositionSync = false;
     }
 
     private void sendScrollTick(VirtualMouseState.ScrollDirection direction) {

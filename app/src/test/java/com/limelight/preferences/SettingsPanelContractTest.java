@@ -78,10 +78,28 @@ public class SettingsPanelContractTest {
         }
     }
 
-    @Test public void enforceDisplayModeDefaultsOnForColorOsNonTvOnly() {
+    @Test public void enforceDisplayModeDefaultsOnForColorOsNonTvOnly() throws Exception {
         assertTrue(PreferenceConfiguration.isDefaultEnforceDisplayMode(true, false));
         assertFalse(PreferenceConfiguration.isDefaultEnforceDisplayMode(true, true));
         assertFalse(PreferenceConfiguration.isDefaultEnforceDisplayMode(false, false));
         assertFalse(PreferenceConfiguration.isDefaultEnforceDisplayMode(false, true));
+
+        // Verify preferences.xml does not hardcode android:defaultValue so
+        // PreferenceManager.setDefaultValues() never persists false on first launch.
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        NodeList elements = factory.newDocumentBuilder().parse(new File("src/main/res/xml/preferences.xml"))
+                .getElementsByTagName("CheckBoxPreference");
+        boolean found = false;
+        for (int i = 0; i < elements.getLength(); i++) {
+            Element element = (Element) elements.item(i);
+            if (PreferenceConfiguration.ENFORCE_DISPLAY_MODE_PREF_STRING.equals(
+                    element.getAttribute("android:key"))) {
+                found = true;
+                assertFalse("checkbox_enforce_display_mode must omit android:defaultValue",
+                        element.hasAttribute("android:defaultValue"));
+            }
+        }
+        assertTrue("checkbox_enforce_display_mode must exist in preferences.xml", found);
     }
 }

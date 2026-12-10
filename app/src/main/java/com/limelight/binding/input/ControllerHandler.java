@@ -157,6 +157,17 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private volatile boolean gameMenuVisible;
     private volatile boolean suppressRemoteControllerUntilNeutral;
     private final int[] mouseEmulationLastInputMaps = new int[MAX_GAMEPADS];
+    private static final long MAC_SPOTLIGHT_KEY_DOWN_MS = 25;
+    private int macMouseEmulationKeyMap;
+    private long macSpotlightReleaseTimeMs;
+    private final Runnable releaseMacSpotlight = () -> {
+        synchronized (ControllerHandler.this) {
+            if (macSpotlightReleaseTimeMs != 0 && SystemClock.uptimeMillis() >= macSpotlightReleaseTimeMs) {
+                macSpotlightReleaseTimeMs = 0;
+                syncMacMouseEmulationKeys();
+            }
+        }
+    };
     private boolean optionalPcmHapticsWasActive;
     private volatile String nativeGameHapticsOutputRoute = "";
     private volatile long nativeGameHapticsOutputTimeMs;
@@ -1030,8 +1041,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (removedMouseEmulationContext) {
             int remainingInputMap = getAggregatedInputMap(controllerNumber, true);
             int mapIndex = getMouseEmulationMapIndex(controllerNumber);
-            sendMouseEmulationButtonChanges(mouseEmulationLastInputMaps[mapIndex], remainingInputMap);
-            mouseEmulationLastInputMaps[mapIndex] = remainingInputMap;
+            updateMouseEmulationButtonMap(mapIndex, remainingInputMap);
             sendNeutralControllerInput(controllerNumber);
         }
         else {
@@ -1941,8 +1951,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         if (mouseEmulationContext) {
             int mapIndex = getMouseEmulationMapIndex(controllerNumber);
-            sendMouseEmulationButtonChanges(mouseEmulationLastInputMaps[mapIndex], inputMap);
-            mouseEmulationLastInputMaps[mapIndex] = inputMap;
+            updateMouseEmulationButtonMap(mapIndex, inputMap);
             sendNeutralControllerInput(controllerNumber);
         }
         else {
@@ -3201,6 +3210,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 (short) 0, (short) 0, (short) 0, (short) 0);
     }
 
+    private void updateMouseEmulationButtonMap(int mapIndex, int inputMap) {
+        int previousInputMap = mouseEmulationLastInputMaps[mapIndex];
+        mouseEmulationLastInputMaps[mapIndex] = inputMap;
+        sendMouseEmulationButtonChanges(previousInputMap, inputMap);
+    }
+
     private void sendMouseEmulationButtonChanges(int previousInputMap, int inputMap) {
         int changedMask = previousInputMap ^ inputMap;
 
@@ -3229,24 +3244,64 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.Y_FLAG, KeyboardTranslator.VK_RETURN);
         HostPlatform hostPlatform = conn != null ? conn.getHostPlatform() : HostPlatform.UNKNOWN;
         boolean macOs = hostPlatform.isMacOs();
-        sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.SPECIAL_BUTTON_FLAG, KeyboardTranslator.VK_LWIN);
-        sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.LB_FLAG,
-                macOs ? KeyboardTranslator.VK_LWIN : KeyboardTranslator.VK_LMENU);
+        boolean spotlightPressed = (changedMask & inputMap & ControllerPacket.LS_CLK_FLAG) != 0;
+        if (macOs) {
+            if (spotlightPressed) {
+                macSpotlightReleaseTimeMs = SystemClock.uptimeMillis() + MAC_SPOTLIGHT_KEY_DOWN_MS;
+                mainThreadHandler.removeCallbacks(releaseMacSpotlight);
+                mainThreadHandler.postAtTime(releaseMacSpotlight, macSpotlightReleaseTimeMs);
+            }
+            syncMacMouseEmulationKeys();
+        }
+        else {
+            sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.SPECIAL_BUTTON_FLAG, KeyboardTranslator.VK_LWIN);
+            sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.LB_FLAG, KeyboardTranslator.VK_LMENU);
+        }
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.RB_FLAG, KeyboardTranslator.VK_TAB);
         sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.PLAY_FLAG, KeyboardTranslator.VK_BACK_SPACE);
-        sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.BACK_FLAG, KeyboardTranslator.VK_SPACE);
-
-        if ((changedMask & ControllerPacket.LS_CLK_FLAG) != 0 &&
-                (inputMap & ControllerPacket.LS_CLK_FLAG) != 0) {
-            GameMenuFragment.sendKeys(conn, macOs
-                    ? new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_SPACE}
-                    : new short[]{KeyboardTranslator.VK_LWIN,
-                            KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_O});
+        if (!macOs) {
+            sendMouseEmulationKeyChange(changedMask, inputMap, ControllerPacket.BACK_FLAG, KeyboardTranslator.VK_SPACE);
+            if (spotlightPressed) {
+                GameMenuFragment.sendKeys(conn, new short[]{KeyboardTranslator.VK_LWIN,
+                        KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_O});
+            }
         }
         if ((changedMask & ControllerPacket.RS_CLK_FLAG) != 0 &&
                 (inputMap & ControllerPacket.RS_CLK_FLAG) != 0) {
             GameMenuFragment.sendKeys(conn, GameMenuFragment.getDesktopShortcutKeys(hostPlatform));
         }
+    }
+
+    static int resolveMacMouseEmulationKeyMap(int[] controllerMaps, boolean spotlightActive) {
+        int combined = spotlightActive ? ControllerPacket.SPECIAL_BUTTON_FLAG | ControllerPacket.BACK_FLAG : 0;
+        for (int inputMap : controllerMaps) {
+            combined |= inputMap;
+        }
+        if ((combined & ControllerPacket.LB_FLAG) != 0) {
+            combined |= ControllerPacket.SPECIAL_BUTTON_FLAG;
+        }
+        return combined & (ControllerPacket.SPECIAL_BUTTON_FLAG | ControllerPacket.BACK_FLAG);
+    }
+
+    private void syncMacMouseEmulationKeys() {
+        int desired = resolveMacMouseEmulationKeyMap(mouseEmulationLastInputMaps, macSpotlightReleaseTimeMs != 0);
+        int changed = macMouseEmulationKeyMap ^ desired;
+        boolean commandDown = (desired & ControllerPacket.SPECIAL_BUTTON_FLAG) != 0;
+        // Press Command before Space and release it after Space. Either may still be held by a gamepad.
+        if (commandDown) {
+            sendMouseEmulationKeyChange(changed, desired, ControllerPacket.SPECIAL_BUTTON_FLAG, KeyboardTranslator.VK_LWIN);
+        }
+        if ((changed & ControllerPacket.BACK_FLAG) != 0) {
+            boolean spaceDown = (desired & ControllerPacket.BACK_FLAG) != 0;
+            boolean commandStillDown = ((macMouseEmulationKeyMap | desired) & ControllerPacket.SPECIAL_BUTTON_FLAG) != 0;
+            conn.sendKeyboardInput((short) KeyboardTranslator.VK_SPACE,
+                    spaceDown ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP,
+                    commandStillDown ? KeyboardPacket.MODIFIER_META : (byte) 0, (byte) 0);
+        }
+        if (!commandDown) {
+            sendMouseEmulationKeyChange(changed, desired, ControllerPacket.SPECIAL_BUTTON_FLAG, KeyboardTranslator.VK_LWIN);
+        }
+        macMouseEmulationKeyMap = desired;
     }
 
     private void sendMouseEmulationKeyChange(int changedMask, int inputMap, int buttonFlag, int keyCode) {
@@ -3259,12 +3314,15 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     private void releaseMouseEmulationButtons() {
+        mainThreadHandler.removeCallbacks(releaseMacSpotlight);
+        macSpotlightReleaseTimeMs = 0;
         for (int i = 0; i < mouseEmulationLastInputMaps.length; i++) {
-            int inputMap = mouseEmulationLastInputMaps[i];
-            if (inputMap != 0) {
-                sendMouseEmulationButtonChanges(inputMap, 0);
-                mouseEmulationLastInputMaps[i] = 0;
+            if (mouseEmulationLastInputMaps[i] != 0) {
+                updateMouseEmulationButtonMap(i, 0);
             }
+        }
+        if (macMouseEmulationKeyMap != 0) {
+            syncMacMouseEmulationKeys();
         }
     }
 

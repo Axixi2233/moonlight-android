@@ -500,7 +500,9 @@ public class GameDisplayFragment extends BaseGameMenuDialog implements View.OnCl
     }
 
     private void initEnfoce() {
-        boolean foceFlag=PreferenceManager.getDefaultSharedPreferences(getActivity()).getBoolean("checkbox_enforce_display_mode",false);
+        boolean foceFlag = PreferenceManager.getDefaultSharedPreferences(getActivity()).getBoolean(
+                PreferenceConfiguration.ENFORCE_DISPLAY_MODE_PREF_STRING,
+                PreferenceConfiguration.getDefaultEnforceDisplayMode(getActivity()));
         rg_game_display_enforce.check(foceFlag?R.id.rbt_game_display_enforce_1:R.id.rbt_game_display_enforce_2);
     }
 

@@ -85,4 +85,22 @@ public class HdrOutputMetadataTest {
         assertEquals(8.0f, UiHelper.computeDesiredHdrHeadroom(0.0f), 0.001f);
         assertEquals(8.0f, UiHelper.computeDesiredHdrHeadroom(Float.NaN), 0.001f);
     }
+
+    @Test
+    public void reapplyHdrMetadataWhenEglSurfaceChangesEvenWithoutNewMetadata() {
+        byte[] metadata = {1};
+        assertFalse(VideoProcessingGLSurfaceView.shouldApplyHdrMetadataToSurface(false, metadata, metadata.clone()));
+        assertTrue(VideoProcessingGLSurfaceView.shouldApplyHdrMetadataToSurface(true, metadata, metadata));
+        assertFalse(VideoProcessingGLSurfaceView.shouldApplyHdrMetadataToSurface(true, metadata, null));
+    }
+
+    @Test
+    public void comparesNextRequestWithTheSnapshotActuallyApplied() {
+        byte[] appliedSnapshot = {1};
+        byte[] newerRequest = {2};
+        assertTrue(VideoProcessingGLSurfaceView.shouldApplyHdrMetadataToSurface(false, appliedSnapshot, newerRequest));
+        assertFalse(VideoProcessingGLSurfaceView.shouldApplyHdrMetadataToSurface(false, newerRequest, newerRequest));
+        assertTrue(VideoProcessingGLSurfaceView.shouldApplyHdrMetadataToSurface(false, newerRequest, null));
+        assertFalse(VideoProcessingGLSurfaceView.shouldApplyHdrMetadataToSurface(false, null, null));
+    }
 }
