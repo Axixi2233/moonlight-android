@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.app.Activity;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Vibrator;
 import android.preference.CheckBoxPreference;
 import android.preference.EditTextPreference;
@@ -499,7 +500,7 @@ public class StreamSettings extends Activity {
             updateStreamLogSummary();
             // Keep the Preference lifecycle for dependencies and activity results. Only the
             // independent settings sheet is visible; never open native preference dialogs.
-            new Handler().post(() -> {
+            new Handler(Looper.getMainLooper()).post(() -> {
                 if (isResumed() && getActivity() instanceof StreamSettings) {
                     ((StreamSettings) getActivity()).showSettingsPanel();
                 }
@@ -922,7 +923,7 @@ public class StreamSettings extends Activity {
                 public boolean onPreferenceChange(Preference preference, Object newValue) {
                     // HACK: We need to let the preference change succeed before reinitializing to ensure
                     // it's reflected in the new layout.
-                    final Handler h = new Handler();
+                    final Handler h = new Handler(Looper.getMainLooper());
                     h.postDelayed(new Runnable() {
                         @Override
                         public void run() {

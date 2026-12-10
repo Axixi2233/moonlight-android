@@ -761,11 +761,18 @@ public class KeyBoardController {
             if(action==KeyEvent.ACTION_DOWN){
                 return;
             }
+            if (Game.instance == null) {
+                return;
+            }
             int value= Integer.parseInt(keys[4]);
             switch (value){
                 case 7://0 软键盘
                     if (!Game.instance.hasWindowFocus()) {
-                        new Handler().postDelayed(() -> Game.instance.toggleKeyboard(),10);
+                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                            if (Game.instance != null) {
+                                Game.instance.toggleKeyboard();
+                            }
+                        }, 10);
                         return;
                     }
                     Game.instance.toggleKeyboard();
@@ -789,6 +796,9 @@ public class KeyBoardController {
                     Game.instance.showGameMenu();
                     break;
             }
+            return;
+        }
+        if (Game.instance == null) {
             return;
         }
         for (int i = 0; i < keys.length; i++) {

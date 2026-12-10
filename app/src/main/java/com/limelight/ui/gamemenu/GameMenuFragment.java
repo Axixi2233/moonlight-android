@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
@@ -197,19 +198,19 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
                     switch (index){
                         case 0://注销
                             sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_X});
-                            new Handler().postDelayed((() -> sendKeys(new short[]{KeyboardTranslator.VK_U, KeyboardTranslator.VK_I})), 200);
+                            new Handler(Looper.getMainLooper()).postDelayed((() -> sendKeys(new short[]{KeyboardTranslator.VK_U, KeyboardTranslator.VK_I})), 200);
                             break;
                         case 1://关机
                             sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_X});
-                            new Handler().postDelayed((() -> sendKeys(new short[]{KeyboardTranslator.VK_U, KeyboardTranslator.VK_U})), 200);
+                            new Handler(Looper.getMainLooper()).postDelayed((() -> sendKeys(new short[]{KeyboardTranslator.VK_U, KeyboardTranslator.VK_U})), 200);
                             break;
                         case 2://睡眠
                             sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_X});
-                            new Handler().postDelayed((() -> sendKeys(new short[]{KeyboardTranslator.VK_U, KeyboardTranslator.VK_S})), 200);
+                            new Handler(Looper.getMainLooper()).postDelayed((() -> sendKeys(new short[]{KeyboardTranslator.VK_U, KeyboardTranslator.VK_S})), 200);
                             break;
                         case 3://重启
                             sendKeys(new short[]{KeyboardTranslator.VK_LWIN, KeyboardTranslator.VK_X});
-                            new Handler().postDelayed((() -> sendKeys(new short[]{KeyboardTranslator.VK_U, KeyboardTranslator.VK_R})), 200);
+                            new Handler(Looper.getMainLooper()).postDelayed((() -> sendKeys(new short[]{KeyboardTranslator.VK_U, KeyboardTranslator.VK_R})), 200);
                             break;
                         case 4://任务管理器
                             sendKeys(new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_ESCAPE});
@@ -680,7 +681,7 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
             modifier[0] |= getModifier(key);
         }
 
-        new Handler().postDelayed((() -> {
+        new Handler(Looper.getMainLooper()).postDelayed((() -> {
 
             for (int pos = keys.length - 1; pos >= 0; pos--) {
                 short key = keys[pos];
@@ -725,7 +726,7 @@ public class GameMenuFragment extends BaseGameMenuDialog implements View.OnClick
         for (int i = 0; i < keys.length; i++) {
             game.keyboardEvent(true, Short.parseShort(keys[i]));
         }
-        new Handler().postDelayed((() -> {
+        new Handler(Looper.getMainLooper()).postDelayed((() -> {
             for (int i = keys.length - 1; i >= 0; i--) {
                 game.keyboardEvent(false, Short.parseShort(keys[i]));
             }

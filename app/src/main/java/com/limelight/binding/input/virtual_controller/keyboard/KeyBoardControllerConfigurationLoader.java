@@ -226,9 +226,13 @@ public class KeyBoardControllerConfigurationLoader {
             @Override
             public void run() {
                 if ((Integer) keyShort == 4) {
-                    Game.instance.mouseHighResScroll(true);
+                    if (Game.instance != null) {
+                        Game.instance.mouseHighResScroll(true);
+                    }
                 } else {
-                    Game.instance.mouseHighResScroll(false);
+                    if (Game.instance != null) {
+                        Game.instance.mouseHighResScroll(false);
+                    }
                 }
                 button.postDelayed(this, 100);
             }

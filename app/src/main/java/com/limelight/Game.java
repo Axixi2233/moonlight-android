@@ -2280,7 +2280,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             videoZoomController = null;
         }
 
-        instance = null;
+        if (instance == this) {
+            instance = null;
+        }
         UiHelper.notifyHdrWindowStatus(this, false);
 
         releaseBackgroundStreamWakeLock();
@@ -2471,7 +2473,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             } else {
                 stopConnection();
                 if (isQuitSteamingFlag) {
-                    new Handler().postDelayed(this::quitSteaming, 200);
+                    new Handler(Looper.getMainLooper()).postDelayed(this::quitSteaming, 200);
                 }
             }
             if (prefConfig.enableLatencyToast) {
@@ -4558,7 +4560,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 // Hide the mouse cursor after a short delay so pointer capture
                 // isn't disturbed while the startup overlay is transitioning out.
-                Handler h = new Handler();
+                Handler h = new Handler(Looper.getMainLooper());
                 h.postDelayed(new Runnable() {
                     @Override
                     public void run() {

@@ -6,6 +6,7 @@ package com.limelight.binding.input.virtual_controller.keyboard;
 
 import android.content.Context;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Vibrator;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -254,7 +255,11 @@ public class KeyBoardLayoutController {
 
         keyboardView.findViewById(R.id.iv_down).setOnClickListener(v -> hide());
 
-        keyboardView.findViewById(R.id.iv_game_menu).setOnClickListener(v -> Game.instance.showGameMenu());
+        keyboardView.findViewById(R.id.iv_game_menu).setOnClickListener(v -> {
+            if (Game.instance != null) {
+                Game.instance.showGameMenu();
+            }
+        });
 
         rg_keyboard=keyboardView.findViewById(R.id.rg_keyboard);
         rg_keyboard.check(R.id.rbt_keyboard_1);
@@ -282,7 +287,9 @@ public class KeyBoardLayoutController {
         touchPadView.setViewLister(new TouchPadView.TouchPadViewLister() {
             @Override
             public void sendMouseMove(float dx, float dy) {
-                Game.instance.mouseMove((int) dx, (int) dy);
+                if (Game.instance != null) {
+                    Game.instance.mouseMove((int) dx, (int) dy);
+                }
             }
 
             @Override
@@ -304,8 +311,15 @@ public class KeyBoardLayoutController {
         keyboardView.findViewById(R.id.btn_soft_phone).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (Game.instance == null) {
+                    return;
+                }
                 if (!Game.instance.hasWindowFocus()) {
-                    new Handler().postDelayed(() -> Game.instance.toggleKeyboard(),10);
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        if (Game.instance != null) {
+                            Game.instance.toggleKeyboard();
+                        }
+                    }, 10);
                     return;
                 }
                 Game.instance.toggleKeyboard();
@@ -316,7 +330,9 @@ public class KeyBoardLayoutController {
             private Runnable repeater = new Runnable() {
                 @Override
                 public void run() {
-                    Game.instance.mouseHighResScroll(true);
+                    if (Game.instance != null) {
+                        Game.instance.mouseHighResScroll(true);
+                    }
                     keyboardView.findViewById(R.id.mouse_up).postDelayed(this, 100);
                 }
             };
@@ -340,7 +356,9 @@ public class KeyBoardLayoutController {
             private Runnable repeater = new Runnable() {
                 @Override
                 public void run() {
-                    Game.instance.mouseHighResScroll(false);
+                    if (Game.instance != null) {
+                        Game.instance.mouseHighResScroll(false);
+                    }
                     keyboardView.findViewById(R.id.mouse_down).postDelayed(this, 100);
                 }
             };
