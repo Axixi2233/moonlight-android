@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import com.limelight.LimeLog;
 
 import java.io.IOException;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -71,7 +72,7 @@ public final class QrPairing {
             String port = object.get("port").getAsString();
             String fingerprint = object.get("fingerprint").getAsString();
             String token = object.get("token").getAsString();
-            if (!isLanAddress(host) || !port.matches("[0-9]{1,5}") ||
+            if (!isSupportedHostAddress(host) || !port.matches("[0-9]{1,5}") ||
                     !fingerprint.matches("[0-9a-fA-F]{64}") || !token.matches("[0-9a-fA-F]{64}")) {
                 throw new Rejected(Reason.INVALID_CODE);
             }
@@ -89,7 +90,7 @@ public final class QrPairing {
         }
     }
 
-    private static boolean isLanAddress(String host) {
+    private static boolean isSupportedHostAddress(String host) {
         if (host.matches("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}")) {
             String[] octets = host.split("\\.");
             for (String value : octets) {
@@ -107,8 +108,22 @@ public final class QrPairing {
             return false;
         }
         try {
-            byte[] bytes = InetAddress.getByName(host).getAddress();
-            return bytes.length == 16 && (bytes[0] & 0xfe) == 0xfc;
+            InetAddress address = InetAddress.getByName(host);
+            if (!(address instanceof Inet6Address) ||
+                    address.isAnyLocalAddress() ||
+                    address.isLoopbackAddress() ||
+                    address.isLinkLocalAddress() ||
+                    address.isMulticastAddress() ||
+                    address.isSiteLocalAddress()) {
+                return false;
+            }
+            byte[] bytes = address.getAddress();
+            if (bytes.length != 16) {
+                return false;
+            }
+            boolean isUla = (bytes[0] & 0xfe) == 0xfc;
+            boolean isGlobalUnicast = (bytes[0] & 0xe0) == 0x20;
+            return isUla || isGlobalUnicast;
         } catch (IOException ignored) {
             return false;
         }
@@ -178,10 +193,17 @@ public final class QrPairing {
         ComputerDetails.AddressTuple address = new ComputerDetails.AddressTuple(host, port);
         NvHTTP http = new NvHTTP(address, port - 5, uniqueId, hostCertificate, crypto);
         ComputerDetails details = http.getVerifiedPairedComputer();
-        details.activeAddress = address;
-        details.manualAddress = address;
+        applyPairedAddress(details, address);
         details.serverCert = hostCertificate;
         return details;
+    }
+
+    static void applyPairedAddress(ComputerDetails details, ComputerDetails.AddressTuple address) {
+        details.activeAddress = address;
+        details.manualAddress = address;
+        if (address.address.contains(":") && details.ipv6Address == null) {
+            details.ipv6Address = address;
+        }
     }
 
     /** Retains the leaf accepted by the QR pin even when OkHttp's cleaned peer chain is empty. */

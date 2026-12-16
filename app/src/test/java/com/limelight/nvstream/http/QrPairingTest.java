@@ -18,6 +18,7 @@ import java.util.Date;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
@@ -78,20 +79,44 @@ public class QrPairingTest {
     }
 
     @Test
-    public void acceptsPrivateIpv4AndUlaIpv6WithCustomPorts() throws IOException {
+    public void acceptsPrivateIpv4AndUnicastIpv6WithCustomPorts() throws IOException {
         String digest = new String(HEX_DIGITS);
         assertNotNull(QrPairing.parse(invitation("192.168.0.14", 47989, digest)));
         assertNotNull(QrPairing.parse(invitation("fd00:1::2", 48989, digest)));
+        assertNotNull(QrPairing.parse(invitation("240e:390:1234:5678::10", 47989, digest)));
+        assertNotNull(QrPairing.parse(invitation("2001:db8::1", 48989, digest)));
     }
 
     @Test
-    public void rejectsExternalOrNonNumericTargets() {
+    public void rejectsExternalIpv4OrInvalidIpv6Targets() {
         String digest = new String(HEX_DIGITS);
-        for (String host : new String[] {"127.0.0.1", "8.8.8.8", "example.invalid", "fe80::1", "192.168.0.1@8.8.8.8", "192.168.0.256", "192.168.0.01"}) {
+        for (String host : new String[] {
+                "127.0.0.1", "8.8.8.8", "example.invalid",
+                "::", "::1", "fe80::1", "fe80::1%wlan0", "ff02::1", "fec0::1",
+                "::ffff:192.168.0.14", "[240e::1]",
+                "192.168.0.1@8.8.8.8", "192.168.0.256", "192.168.0.01"
+        }) {
             QrPairing.Rejected error = assertThrows(QrPairing.Rejected.class,
                     () -> QrPairing.parse(invitation(host, 47989, digest)));
             assertEquals(QrPairing.Reason.INVALID_CODE, error.reason);
         }
+    }
+
+    @Test
+    public void recordsIpv6AddressWhenPairingOverIpv6() {
+        ComputerDetails ipv6Host = new ComputerDetails();
+        ComputerDetails.AddressTuple v6 = new ComputerDetails.AddressTuple("240e:390:1234:5678::10", 47989);
+        QrPairing.applyPairedAddress(ipv6Host, v6);
+        assertEquals(v6, ipv6Host.activeAddress);
+        assertEquals(v6, ipv6Host.manualAddress);
+        assertEquals(v6, ipv6Host.ipv6Address);
+
+        ComputerDetails ipv4Host = new ComputerDetails();
+        ComputerDetails.AddressTuple v4 = new ComputerDetails.AddressTuple("192.168.0.14", 47989);
+        QrPairing.applyPairedAddress(ipv4Host, v4);
+        assertEquals(v4, ipv4Host.activeAddress);
+        assertEquals(v4, ipv4Host.manualAddress);
+        assertNull(ipv4Host.ipv6Address);
     }
 
     @Test
